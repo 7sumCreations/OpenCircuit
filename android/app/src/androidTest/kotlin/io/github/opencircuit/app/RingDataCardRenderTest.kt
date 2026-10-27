@@ -170,7 +170,7 @@ class RingDataCardRenderTest {
         compose.onNodeWithText("12 Sep – 8 Oct").assertIsDisplayed()
         compose.onNodeWithText("Nights").assertIsDisplayed()
         compose.onNodeWithText("21").assertIsDisplayed()
-        compose.onNodeWithText("23:41 → 07:02 · 7 h 21 m").assertIsDisplayed()
+        compose.onNodeWithText("Asleep 7 h 21 m · est. 23:41 → 07:02").assertIsDisplayed()
         compose.onNodeWithText("4,312 records · complete").assertIsDisplayed()
     }
 

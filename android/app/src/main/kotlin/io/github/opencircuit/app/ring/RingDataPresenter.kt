@@ -46,7 +46,7 @@ data class RingDataUi(
     val storedRange: String? = null,
     /** How many nights are stored; null when nothing is stored. */
     val nights: String? = null,
-    /** "23:41 → 07:02 · 7 h 21 m": the latest stored night; null when none is. */
+    /** "Asleep 7 h 21 m · est. 23:41 → 07:02": the latest stored night; null when none is. */
     val lastNight: String? = null,
     /** What the last sync left for later: held-back records and the channel that held them, nights waiting. */
     val notices: List<String> = emptyList(),
@@ -228,10 +228,14 @@ object RingDataPresenter {
         return if (from.year == to.year) "${DAY.format(from)} – ${DAY.format(to)}" else "${DAY_YEAR.format(from)} – ${DAY_YEAR.format(to)}"
     }
 
-    /** "23:41 → 07:02 · 7 h 21 m": asleep and awake in [zone], and the time asleep. */
+    /**
+     * "Asleep 7 h 21 m · est. 23:41 → 07:02": the time ASLEEP (stages, not the window), then the
+     * ESTIMATED sleep window — onset and final wake in [zone] as staging judged them. Both are named
+     * for what they are, so the card never claims more than the estimate.
+     */
     private fun lastNight(night: StoredLastNight, zone: ZoneId): String {
         val asleep = night.asleepMinutes.coerceAtLeast(0)
-        return "${TIME.format(night.onset.atZone(zone))} → ${TIME.format(night.wake.atZone(zone))} · ${asleep / 60} h ${asleep % 60} m"
+        return "Asleep ${asleep / 60} h ${asleep % 60} m · est. ${TIME.format(night.onset.atZone(zone))} → ${TIME.format(night.wake.atZone(zone))}"
     }
 
     private fun records(n: Int): String = "${count(n)} ${if (n == 1) "record" else "records"}"

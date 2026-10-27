@@ -222,8 +222,9 @@ class RingDataCardStateTest {
         val ui = card(log = listOf(entry(stored = 10)), stored = stored, zone = zone)
         assertEquals("12 Sep – 8 Oct", ui.storedRange)
         assertEquals("21", ui.nights)
-        // 22:41Z / 06:02Z are 23:41 / 07:02 in London (BST).
-        assertEquals("23:41 → 07:02 · 7 h 21 m", ui.lastNight)
+        // 22:41Z / 06:02Z are 23:41 / 07:02 in London (BST). The duration is time ASLEEP, said so,
+        // and the times are the estimated sleep window, said so — never more than the estimate.
+        assertEquals("Asleep 7 h 21 m · est. 23:41 → 07:02", ui.lastNight)
     }
 
     @Test
@@ -318,7 +319,7 @@ class RingDataCardStateTest {
         assertEquals("Syncing…", ui.syncLabel)
         assertEquals("12 Sep – 8 Oct", ui.storedRange)
         assertEquals("21", ui.nights)
-        assertEquals("23:41 → 07:02 · 7 h 21 m", ui.lastNight)
+        assertEquals("Asleep 7 h 21 m · est. 23:41 → 07:02", ui.lastNight)
         // The warning stays, but does not ask for the sync that is already running.
         assertEquals("Your ring keeps about 7 days of data. Keep the app open until this sync finishes so nothing is lost.", ui.overdue)
         assertEquals(OverdueLevel.RED, ui.overdueLevel)
