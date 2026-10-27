@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.opencircuit.app.connect.AndroidPermissionReader
@@ -57,6 +58,7 @@ import io.github.opencircuit.health.JetpackHealthConnect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The single activity. It owns what only an activity can do: the Nearby-devices dialog, Android's
@@ -299,8 +301,12 @@ class MainActivity : ComponentActivity() {
      * ring's address and name masked; nothing leaves the phone unless the user pastes it.
      */
     private fun copyConnectionDetails() {
-        val text = ringViewModel.uiState.value.details.copyText
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpenCircuit connection details", text))
+        // The Storage row needs a count even when the card is collapsed: the view model takes one
+        // (waiting a few seconds at most) and the text is put on the clipboard once it is ready.
+        lifecycleScope.launch {
+            val text = ringViewModel.copyTextWithStorage()
+            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpenCircuit connection details", text))
+        }
     }
 
     /**

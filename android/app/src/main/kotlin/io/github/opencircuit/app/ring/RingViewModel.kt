@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -106,6 +108,13 @@ class RingViewModel(
     /** Connection details is expanded on screen: only then is the store counted for its Storage row. */
     private val storageWanted = MutableStateFlow(false)
 
+    /** The inputs the Connection details card was last drawn from; Copy re-presents them with a fresh Storage count. */
+    @Volatile
+    private var latestDetails = DetailsInput()
+
+    /** The store's count source, kept for Copy's one-shot count; null when the app keeps no store. */
+    private val storageForCopy: Flow<StorageOutcome>? = details.storage
+
     init {
         fun render(parts: LinkParts, flow: ConnectFlowState, adapter: AdapterState?, detailsInput: DetailsInput, disconnectAfter: Boolean): RingUiState {
             val measuring = parts.live.mode != null
@@ -122,7 +131,9 @@ class RingViewModel(
                 } else {
                     null
                 },
-                details = ConnectionDetailsPresenter.present(detailsInput.copy(scanToSelectedMillis = flow.scanToSelectedMillis, zone = zone())),
+                details = ConnectionDetailsPresenter.present(
+                    detailsInput.copy(scanToSelectedMillis = flow.scanToSelectedMillis, zone = zone()).also { latestDetails = it },
+                ),
                 ringData = RingDataPresenter.present(
                     RingDataInput(
                         sync = parts.sync,
@@ -193,6 +204,29 @@ class RingViewModel(
         val switchAndClock: Flow<Boolean> = disconnectAfterSync.combine(clockTicks) { on, _ -> on }
         uiState = combine(linkParts, flowState, adapterState, detailsInput, switchAndClock, ::render)
             .stateIn(scope, SharingStarted.Eagerly, render(LinkParts(), flowState.value, adapterState.value, initialDetails, disconnectAfterSync.value))
+    }
+
+    private companion object {
+        /** How long Copy waits for its one count before the row says "counting…". */
+        const val COPY_COUNT_WAIT_MILLIS = 3_000L
+    }
+
+    /**
+     * The Connection details text for the clipboard, with a real Storage row. Copy is drawn on the
+     * collapsed card too, where the store is not counted, so this takes one count of its own (the
+     * first outcome, a count or a failure) and waits [COPY_COUNT_WAIT_MILLIS] for it; past that the
+     * row says "counting…". The count is not kept: the store is read once, not watched.
+     */
+    suspend fun copyTextWithStorage(): String {
+        val source = storageForCopy ?: return uiState.value.details.copyText
+        val outcome = withTimeoutOrNull(COPY_COUNT_WAIT_MILLIS) { source.first() }
+        val shown = latestDetails
+        val input = when (outcome) {
+            is StorageOutcome.Counted -> shown.copy(storage = outcome.report, storageFailure = null, storageAsked = true)
+            is StorageOutcome.Failed -> shown.copy(storage = null, storageFailure = outcome.reason, storageAsked = true)
+            null -> shown.copy(storageAsked = true)
+        }
+        return ConnectionDetailsPresenter.present(input).copyText
     }
 
     /**
