@@ -8,6 +8,7 @@ import io.github.opencircuit.ble.RingLink
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -98,5 +99,20 @@ class LeaveCloseAsyncCloseTest {
         runCurrent()
 
         assertEquals(1, link.disconnects, "the guard's first look at the not-yet-settled link is not a second close")
+    }
+
+    @Test
+    fun aRetryCounterThatMovesBeforeTheQueuedCloseSettlesIsNotASecondClose() = runTest {
+        val link = AsyncLink(FakeRingLink(testRing))
+        link.fake.setState(LinkState.Reconnecting(1, Duration.ofSeconds(2)))
+        val session = session(link)
+        session.onAppLeft(switchOn = true, changingConfigurations = false)
+        runCurrent()
+
+        link.fake.setState(LinkState.Reconnecting(2, Duration.ofSeconds(2)))
+        runCurrent()
+
+        assertEquals(1, link.disconnects, "the same kind of state, one attempt later, is still the one the close found")
+        assertEquals(1, session.leaveEvents.value.size, "and is no new event in Connection details")
     }
 }

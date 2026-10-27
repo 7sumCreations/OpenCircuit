@@ -323,7 +323,8 @@ class RingSessionController(
                     staleState = null
                     return@collect
                 }
-                if (state == staleState) return@collect
+                // By kind, not value: a Reconnecting whose attempt counter moved is still the state the close found.
+                if (staleState != null && state::class == staleState!!::class) return@collect
                 staleState = null
                 // The guard runs off the main thread: under the lock the user's return ([onAppReturned]) either
                 // already cancelled it (it does nothing) or waits for this close, so a close never lands after the return.
@@ -356,11 +357,12 @@ class RingSessionController(
             reconnectOnReturn.getAndSet(false)
         }
         if (!reconnect) return
+        // Taken before any early return: the return settles the queued close either way.
+        val closePending = closeQueued.getAndSet(false)
         // A paused sync the activity's start resumed connects the ring itself: one connect, its own.
         if (sync.isSyncing.value) return
         // A close of ours may still be queued on the link (the state shows it up until it settles to
         // Idle); the connect is queued behind it. A link up with no close of ours pending is left alone.
-        val closePending = closeQueued.getAndSet(false)
         if (closePending || link.state.value == LinkState.Idle) {
             noteLeaveEvent(LeaveEvent.Kind.RECONNECTED_ON_RETURN)
             reconnect()
