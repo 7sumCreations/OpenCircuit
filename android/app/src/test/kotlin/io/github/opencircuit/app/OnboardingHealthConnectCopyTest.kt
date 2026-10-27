@@ -38,4 +38,15 @@ class OnboardingHealthConnectCopyTest {
         assertTrue(line.indexOf("Send to Health Connect") < line.indexOf("Connect Health Connect"), "the switch first, then the card's button: $line")
         assertFalse("Ring screen" in line, "the card is no longer on the Ring screen: $line")
     }
+
+    @Test
+    fun welcomePageIntroducesTheTodayScreenAndOnlyWhatIsBuilt() {
+        val welcome = OnboardingPages.all.first().paragraphs
+        val today = welcome.single { it.startsWith("Today is your start screen") }
+        for (word in listOf("heart rate", "blood oxygen", "readiness", "14", "30", "earlier days", "live heart rate")) {
+            assertTrue(word in today, "Today line names '$word': $today")
+        }
+        assertTrue("Today is open" in today && "daytime" in today, "live heart rate is daytime and only while Today is open: $today")
+        assertFalse(Regex("\\d+ ?(bpm|%)").containsMatchIn(today), "no health values in the copy: $today")
+    }
 }

@@ -68,6 +68,8 @@ object OnboardingPages {
                 "OpenCircuit reads your RingConn ring (Gen 2, Gen 2 Air, Gen 3) over Bluetooth — heart rate, HRV, SpO₂, sleep, skin temperature and more.",
                 "It's local-first: every reading stays on your phone. Nothing is sent to any server, and nothing goes to Health Connect unless you turn that on in Settings.",
                 "No account, no subscription, no cloud.",
+                "Today is your start screen: your latest heart rate and blood oxygen, a readiness score, and tiles you can tap for 14- or 30-day trends. " +
+                    "Swipe or use the arrows to look at earlier days. While Today is open in the daytime, live heart rate starts by itself once the ring has synced.",
             ),
         ),
         OnboardingPage(
