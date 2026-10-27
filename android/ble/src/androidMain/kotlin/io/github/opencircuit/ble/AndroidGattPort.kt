@@ -76,13 +76,20 @@ internal class AndroidGattPort(private val context: Context) : GattPort {
     override fun createBond(): Boolean = refusedOnError { device?.createBond() == true }
 
     override fun close() {
-        try {
-            gatt?.close()
-        } catch (_: SecurityException) {
-            // Nothing more to release: the connection object is dropped below either way.
-        }
-        gatt = null
-        device = null
+        // A revoked permission leaves nothing more to release; any other failure escapes, but the
+        // connection object is dropped either way.
+        releaseThenForget(
+            release = {
+                // Disconnect first: close() alone can leave the radio link up after the app shows Idle.
+                // Stale callbacks this may produce carry the closed session's token and are dropped by LinkCore.
+                gatt?.let { releaseGatt(disconnect = it::disconnect, close = it::close) }
+            },
+            isBenign = { it is SecurityException },
+            forget = {
+                gatt = null
+                device = null
+            },
+        )
     }
 
     private fun find(characteristic: GattPort.Characteristic): BluetoothGattCharacteristic? =

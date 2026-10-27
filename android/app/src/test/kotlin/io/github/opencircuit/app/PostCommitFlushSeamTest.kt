@@ -1,6 +1,8 @@
 package io.github.opencircuit.app
 
+import io.github.opencircuit.app.data.PrefsAppPrefs
 import io.github.opencircuit.app.health.HealthFlush
+import io.github.opencircuit.app.health.HealthSwitch
 import io.github.opencircuit.app.ring.RingAction
 import io.github.opencircuit.app.sync.SyncOutcome
 import io.github.opencircuit.health.FlushResult
@@ -16,7 +18,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Timeout
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,7 +33,12 @@ import kotlin.test.assertTrue
  * and published, and (switch on) the link is closed — never inside the drain, never holding the
  * link, and never under the session or the sync's pause. The trigger runs one flush at a time and
  * loses no request that comes while one runs.
+ *
+ * Every case has a wall-clock limit: a trigger whose gate is gone re-queues itself forever on the
+ * test scheduler, which spins the test thread rather than failing. The limit runs the case on its
+ * own thread so the spin ends as a failure, not a hung build.
  */
+@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class PostCommitFlushSeamTest {
 
     @Test
@@ -56,6 +65,39 @@ class PostCommitFlushSeamTest {
         } finally {
             h.appScope.cancel()
             w.db.close()
+        }
+    }
+
+    /**
+     * The seam with Settings' "Send to Health Connect" switch, as the app reads it from its saved
+     * preference: ON, a committed sync's data reaches Health Connect; OFF (nothing saved, the
+     * default), the commit still asks and the request ends at the flush's gate — not one call.
+     */
+    @Test
+    fun withTheSwitchOnACommittedSyncIsWrittenAndWithItOffNothingIsCalled() = runTest {
+        for (on in listOf(true, false)) {
+            val values = InMemoryKeyValues().apply { if (on) putRaw("health.write.enabled.v1", true) }
+            val switch = HealthSwitch(PrefsAppPrefs(values), log = {})
+            val h = healthWorld(enabled = switch::isOn)
+            var requests = 0
+            val w = syncWorld(reuseDb = h.db, afterCommit = { requests++; h.flush.request() }, makeRing = ringWith(HistoryTestPages.backlog(3)))
+            try {
+                advanceTo(testScheduler.currentTime + 1_000)
+                w.viewModel.onAction(RingAction.SyncNow)
+                advanceTo(testScheduler.currentTime + 60_000)
+
+                assertEquals(1, requests, "switch ${if (on) "ON" else "OFF"}: the commit asked once")
+                if (on) {
+                    assertTrue(h.hc.records(RecordType.HEART_RATE).isNotEmpty(), "ON: the synced heart rate was written")
+                    assertEquals(emptyList(), LocalStore(h.db).pendingHealthSamples(MetricKind.HEART_RATE))
+                } else {
+                    assertEquals(emptyList(), h.port.calls, "OFF: no Health Connect call of any kind")
+                    assertTrue(LocalStore(h.db).pendingHealthSamples(MetricKind.HEART_RATE).isNotEmpty(), "OFF: kept pending for later")
+                }
+            } finally {
+                h.appScope.cancel()
+                w.db.close()
+            }
         }
     }
 
@@ -119,7 +161,7 @@ class PostCommitFlushSeamTest {
             release.await()
             finished = true
             FlushResult(Instant.EPOCH)
-        }, appScope, log = {})
+        }, appScope, log = {}, enabled = { true })
         val session = CoroutineScope(Job() + StandardTestDispatcher(testScheduler))
         session.launch { flush.request() }
         runCurrent()
@@ -146,7 +188,7 @@ class PostCommitFlushSeamTest {
             if (n == 1) release.await()
             events += "end $n"
             FlushResult(Instant.EPOCH, written = mapOf(RecordType.HEART_RATE to n))
-        }, appScope, log = {})
+        }, appScope, log = {}, enabled = { true })
 
         flush.request() // the commit trigger
         runCurrent()
@@ -172,7 +214,7 @@ class PostCommitFlushSeamTest {
         val flush = HealthFlush({
             if (fail) throw IllegalStateException("the stored write generation cannot be read")
             FlushResult(Instant.EPOCH)
-        }, appScope, log = { logs += it })
+        }, appScope, log = { logs += it }, enabled = { true })
 
         flush.request()
         runCurrent()

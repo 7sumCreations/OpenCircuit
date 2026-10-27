@@ -1,24 +1,54 @@
 package io.github.opencircuit.app.session
 
+import io.github.opencircuit.app.live.AutoLive
 import io.github.opencircuit.app.live.LiveMeasureController
 import io.github.opencircuit.app.live.LiveReadings
 import io.github.opencircuit.app.ring.DeviceStatusModel
 import io.github.opencircuit.app.sync.HistoryDrainController
 import io.github.opencircuit.app.sync.HistoryPages
 import io.github.opencircuit.app.sync.SessionHistory
+import io.github.opencircuit.app.sync.SyncLifecycle
 import io.github.opencircuit.app.sync.SyncRecords
 import io.github.opencircuit.app.sync.SyncTriggers
 import io.github.opencircuit.ble.LinkState
 import io.github.opencircuit.ble.LinkTeardown
+import io.github.opencircuit.ble.RefusalReason
 import io.github.opencircuit.ble.RingLink
+import io.github.opencircuit.ble.SendResult
+import io.github.opencircuit.ringkit.Command
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * One thing "Disconnect after syncing" did because the user left the app, kept for Connection
+ * details: the owner's return reconnects the ring at once, so without this nothing shows that the
+ * link was ever closed. A time and a kind only; never a reading.
+ */
+data class LeaveEvent(val at: Instant, val kind: Kind) {
+    enum class Kind {
+        /** The user left; the link (up, coming up, or retrying) was closed then. */
+        CLOSED_ON_LEAVING,
+
+        /** The sync running when the user left ended with the link still open; it was closed then. */
+        CLOSED_AFTER_SYNC,
+
+        /** Something brought the link up while the user was away; it was closed again. */
+        FOUND_UP_WHILE_AWAY,
+
+        /** The user came back to a link the switch had closed: it reconnects. */
+        RECONNECTED_ON_RETURN,
+    }
+}
 
 /** The link's torn-down connections as the app saw them. */
 data class SessionTeardowns(
@@ -53,10 +83,15 @@ class RingSessionController(
     private val scope: CoroutineScope,
     /** Monotonic milliseconds (never jumps with the wall clock); virtual time in tests. */
     monotonicMillis: () -> Long,
-    log: (String) -> Unit,
+    private val log: (String) -> Unit,
     /** Where the ring's history is kept; without one every page is refused and stays on the ring. */
     history: SessionHistory = SessionHistory.NONE,
+    /** Today is on screen (resumed): only then does a sync's end start live heart rate ([autoLive]). */
+    todayVisible: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
+    /** The switch on and the app not in front, now ([SessionHistory.disconnectAfterSync]). */
+    private val disconnectAfterSync: () -> Boolean = history.disconnectAfterSync
+
     /** Routes every frame; register a handler here to receive an opcode. */
     val dispatcher = FrameDispatcher(log)
 
@@ -66,18 +101,21 @@ class RingSessionController(
     /** Keeps what the ring measures live: each descriptor's steps and skin temperature, each measure's reading. */
     val liveReadings = LiveReadings(history.live, scope, history.wallClock, history.zone, log)
 
-    /** The live heart-rate / SpO₂ measure: writes through the link, reads the `0x15` frames; none starts during a sync. */
-    val liveMeasure: LiveMeasureController = LiveMeasureController(
-        send = link::send,
-        scope = scope,
-        monotonicMillis = monotonicMillis,
-        isSyncing = { sync.isSyncing.value },
-        wallClock = history.wallClock,
-        onMeasured = liveReadings::onMeasured,
-    )
+    /** Who holds the link: the sync and the live measure each start only by claiming it, so never both. */
+    private val linkOwner = LinkOwner()
 
     /** Whether a status query waits for its answer: the drain's first open waits for it (or 2 s). */
     private val statusQueries = StatusQueries(monotonicMillis)
+
+    /** The live heart-rate / SpO₂ measure: writes through the link, reads the `0x15` frames; none starts during a sync. */
+    val liveMeasure: LiveMeasureController = LiveMeasureController(
+        send = ::measureSend,
+        scope = scope,
+        monotonicMillis = monotonicMillis,
+        owner = linkOwner,
+        wallClock = history.wallClock,
+        onMeasured = liveReadings::onMeasured,
+    )
 
     /** The history frames: each page stored, then acknowledged; the sync answer and end report passed to the drain. */
     val historyPages = HistoryPages(history.store, link::acknowledge, scope, history.wallClock, log, monotonicMillis)
@@ -101,7 +139,8 @@ class RingSessionController(
         disconnectAfterSync = history.disconnectAfterSync,
         scope = scope,
         log = log,
-        isMeasuring = { liveMeasure.isMeasuring.value },
+        owner = linkOwner,
+        yieldAutoThen = liveMeasure::yieldAutoThen,
         awaitStatusQuiet = statusQueries::awaitQuiet,
         nightWindow = { triggers?.nightWindow()?.window },
         record = syncRecords::record,
@@ -125,8 +164,23 @@ class RingSessionController(
             log = log,
             disconnect = link::disconnect,
             takeUserLinkUp = ::takeUserLinkUp,
+            autoMeasuring = { liveMeasure.state.value.let { it.mode != null && it.auto } },
+            disconnectSwitch = history.disconnectSwitch,
         )
     }
+
+    /** Live heart rate on Today after each sync's end (or a link-up with no sync due), never in the night; stands down for any sync. */
+    val autoLive = AutoLive(
+        measure = liveMeasure,
+        sync = sync.state,
+        todayVisible = todayVisible,
+        nightQuiet = { triggers?.nightQuietNow() == true },
+        scope = scope,
+        log = log,
+        linkState = link.state,
+        linkUpSkips = triggers?.skips ?: MutableStateFlow(emptyList()),
+        onCharger = { deviceStatus.state.value.onCharger },
+    )
 
     /** The idle `d0 00 00` keepalive and the status refresh after a measure; paused for a whole sync. */
     val keepalive = KeepaliveTicker(
@@ -154,6 +208,26 @@ class RingSessionController(
     val teardowns: StateFlow<SessionTeardowns> = teardownsFlow.asStateFlow()
 
     private val started = AtomicBoolean(false)
+
+    /** The switch closed the link because the user left (or a sync was running then): their return connects it again. */
+    private val reconnectOnReturn = AtomicBoolean(false)
+
+    /** The phone's wall clock, for [leaveEvents]. */
+    private val wallClock: () -> Instant = history.wallClock
+
+    /** A close of the leave-close is queued on the link and may not have settled yet; read by the return. */
+    private val closeQueued = AtomicBoolean(false)
+
+    private val leaveEventsFlow = MutableStateFlow<List<LeaveEvent>>(emptyList())
+
+    /** What the switch did because the user left, oldest first (the last [LEAVE_EVENTS_KEPT]), for Connection details. */
+    val leaveEvents: StateFlow<List<LeaveEvent>> = leaveEventsFlow.asStateFlow()
+
+    /** Keeps the link closed while the user is away ([onAppLeft]); cancelled when they come back. */
+    private val awayGuard = AtomicReference<Job?>(null)
+
+    /** Orders the guard's close against the user's return. */
+    private val awayLock = Any()
 
     /**
      * The connection attempt the user asked for ([connect]), or null: taken at that attempt's
@@ -188,6 +262,7 @@ class RingSessionController(
         scope.launch { syncRecords.load() }
         keepalive.start()
         triggers?.start()
+        autoLive.start()
         scope.launch {
             link.teardowns.collect { teardown ->
                 teardownsFlow.update {
@@ -207,6 +282,151 @@ class RingSessionController(
                 if (it != LinkState.Authenticated) liveMeasure.onLinkLost()
             }
         }
+    }
+
+    /**
+     * The user left the app: with "Disconnect after syncing" [switchOn] (and not a configuration
+     * change), the link is closed now in whatever state it is — up, still coming up, or retrying
+     * after a drop ([closableWhileAway]) — a running measure stopped first, as the user's own
+     * Disconnect does. A running sync is left to its pause; its end closes the link.
+     *
+     * The close is not a one-time look: until the user comes back ([onAppReturned]) a guard keeps
+     * the link closed. Whenever no sync runs and the link is anything but at rest, it is closed again
+     * — a sync that ended keeping the link (its commit returned while the app was in front), a
+     * sync's end that found the link momentarily down, the link's own retry after a drop, a slow
+     * ring finishing its auth. A sync (the night's catch-up) runs untouched: its own end closes the
+     * link. Each close is kept in [leaveEvents] for Connection details. A link the user had closed
+     * themselves before leaving is at rest, so nothing is closed and their return reconnects nothing.
+     */
+    fun onAppLeft(switchOn: Boolean, changingConfigurations: Boolean) {
+        if (!SyncLifecycle.closesOnLeaving(switchOn, changingConfigurations)) return
+        val syncing = sync.isSyncing.value
+        val stateBeforeClose = link.state.value
+        val closed = !syncing && closeWhileAway(LeaveEvent.Kind.CLOSED_ON_LEAVING)
+        // The switch closed it because the user left: it comes back with them ([onAppReturned]).
+        // Only ever raised here: a second leave (nothing left to close) must not clear an earlier one's debt.
+        if (closed || syncing) reconnectOnReturn.set(true)
+        val guard = scope.launch {
+            val guardJob = coroutineContext.job
+            var syncSeen = syncing
+            // Closed once per time the link leaves rest: a close the link has not acted on yet is not a second event.
+            var closedSinceRest = false
+            // The leave's own close is queued: until the link acts on it the state still reads as it did, which is no new link-up.
+            var staleState: LinkState? = if (closed) stateBeforeClose else null
+            combine(link.state, sync.isSyncing) { state, running -> state to running }.collect { (state, running) ->
+                if (running) {
+                    syncSeen = true
+                    return@collect
+                }
+                if (!state.closableWhileAway) {
+                    closedSinceRest = false
+                    staleState = null
+                    return@collect
+                }
+                // By kind, not value: a Reconnecting whose attempt counter moved is still the state the close found.
+                if (staleState != null && state::class == staleState!!::class) return@collect
+                staleState = null
+                // The guard runs off the main thread: under the lock the user's return ([onAppReturned]) either
+                // already cancelled it (it does nothing) or waits for this close, so a close never lands after the return.
+                synchronized(awayLock) {
+                    if (!guardJob.isActive) return@collect
+                    // The switch and the app's place read again: a guard is never meant to close a link in front.
+                    if (!disconnectAfterSync()) return@collect
+                    // A close already queued shows the state it found until the link processes it: not a second close.
+                    if (closedSinceRest) return@collect
+                    val kind = if (syncSeen) LeaveEvent.Kind.CLOSED_AFTER_SYNC else LeaveEvent.Kind.FOUND_UP_WHILE_AWAY
+                    syncSeen = false
+                    closeWhileAway(kind)
+                    closedSinceRest = true
+                    reconnectOnReturn.set(true)
+                }
+            }
+        }
+        awayGuard.getAndSet(guard)?.cancel()
+    }
+
+    /**
+     * The user came back to the app: the guard [onAppLeft] started stops, and a link "Disconnect
+     * after syncing" closed because they left (or a sync running then) connects again —
+     * automatically, so the link-up's own rules apply. A link the user had closed themselves before
+     * leaving stays closed.
+     */
+    fun onAppReturned() {
+        val reconnect = synchronized(awayLock) {
+            awayGuard.getAndSet(null)?.cancel()
+            reconnectOnReturn.getAndSet(false)
+        }
+        if (!reconnect) return
+        // Taken before any early return: the return settles the queued close either way.
+        val closePending = closeQueued.getAndSet(false)
+        // A paused sync the activity's start resumed connects the ring itself: one connect, its own.
+        if (sync.isSyncing.value) return
+        // A close of ours may still be queued on the link (the state shows it up until it settles to
+        // Idle); the connect is queued behind it. A link up with no close of ours pending is left alone.
+        if (closePending || link.state.value == LinkState.Idle) {
+            noteLeaveEvent(LeaveEvent.Kind.RECONNECTED_ON_RETURN)
+            reconnect()
+        }
+    }
+
+    /** Closes the link if it is anything but at rest, and keeps [kind] for Connection details; false when there was nothing to close. */
+    private fun closeWhileAway(kind: LeaveEvent.Kind): Boolean {
+        if (!link.state.value.closableWhileAway) return false
+        close()
+        noteLeaveEvent(kind)
+        return true
+    }
+
+    private fun close() {
+        closeQueued.set(true)
+        liveMeasure.stop()
+        link.disconnect()
+    }
+
+    private fun noteLeaveEvent(kind: LeaveEvent.Kind) {
+        val event = LeaveEvent(wallClock(), kind)
+        leaveEventsFlow.update { (it + event).takeLast(LEAVE_EVENTS_KEPT) }
+        log("leave-close: ${kind.name.lowercase()}")
+    }
+
+    /**
+     * The link holds a connection, is making one, or will make one on its own (a retry after a
+     * drop, a standing connection waiting for the ring): "Disconnect after syncing" closes it while
+     * the user is away. At rest: idle, Bluetooth off, a failed pairing (never retried on its own),
+     * and a pairing in progress (Android's prompt is the user's, not something to cut). Every state
+     * is listed, so a new one must be placed here.
+     */
+    private val LinkState.closableWhileAway: Boolean
+        get() = when (this) {
+            LinkState.Connecting, LinkState.Discovering, LinkState.Preparing, LinkState.Authenticating,
+            LinkState.NotStreaming, LinkState.Authenticated, is LinkState.Reconnecting, LinkState.WaitingForRing,
+            LinkState.BondLostSuspected -> true
+            LinkState.Idle, LinkState.BluetoothOff, is LinkState.PairingFailed, LinkState.PairingNeeded -> false
+        }
+
+    /**
+     * The user's Sync now (the Ring tab, Today's pull to refresh): the automatic heart-rate measure
+     * stands down first — a sync never starts while a measure runs — then the sync, in one step
+     * ([HistoryDrainController.syncNow]). A measure the user started is left alone, and the sync then
+     * refuses. False when no sync started.
+     */
+    fun syncNow(): Boolean = sync.syncNow()
+
+    /**
+     * Every write the live measure makes goes through here (internal: the tests drive it directly).
+     * A measure coroutine can be past its cancellation check when a sync claims the link, makes the
+     * measure stand down and opens its drain; its write must then never reach the ring, since a
+     * status query answered with `0x50` reads as the end of the history. So the status query is
+     * marked outstanding first, then the claim is read: either the sync's wait for status answers
+     * sees the query (and the open waits for its answer or 2 s), or this write sees the sync's
+     * claim and is refused. The measure it belongs to has already ended (the stand-down), so the
+     * refusal ends nothing and shows nothing. The refusal borrows [RefusalReason.HISTORY_UNSAFE]:
+     * the history is mid-drain.
+     */
+    internal suspend fun measureSend(command: ByteArray): SendResult {
+        if (command.contentEquals(Command.statusQuery)) statusQueries.onQuery()
+        if (linkOwner.current?.kind == LinkOwner.Kind.SYNC) return SendResult.Refused(RefusalReason.HISTORY_UNSAFE)
+        return link.send(command)
     }
 
     /**
@@ -280,6 +500,9 @@ class RingSessionController(
     }
 
     private companion object {
+        /** How many [LeaveEvent]s are kept. */
+        const val LEAVE_EVENTS_KEPT = 6
+
         /** Device-status descriptor, sent by the ring on its own (PROTOCOL.md §5.4). */
         const val DESCRIPTOR = 0x10
 

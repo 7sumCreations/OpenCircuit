@@ -85,9 +85,10 @@ data class AutoSyncSkip(
  * - **While the link is held.** With "Disconnect after syncing" OFF, a sync whenever
  *   [HistoryDrainCadence] is due (1 h after the last sync finished, by day) and the night is not
  *   quiet. After a night that is hours, so the first evaluation past the quiet drains once.
- * - **Never two at once, never during a measure**: a trigger that finds a sync or a measure running
- *   does nothing (the controller refuses as well). Sync now is the controller's own and bypasses
- *   every rule here.
+ * - **Never two at once, never during the user's measure**: a trigger that finds a sync or the
+ *   user's measure running does nothing (the controller refuses as well; the automatic measure
+ *   stands down instead). A link-up whose sync the user's measure refused is owed on that link and
+ *   runs the moment the measure ends. Sync now is the controller's own and bypasses every rule here.
  *
  * The window is resolved again at every evaluation from [SyncTriggerSources.storedNights]. A
  * `0x10` / `0x87` descriptor whose quarter-hour step bucket is above 0 at or after the learned wake
@@ -110,10 +111,32 @@ class SyncTriggers(
      * Sync now), taking the mark (`RingSessionController.takeUserLinkUp`). Read once per link-up.
      */
     private val takeUserLinkUp: () -> Boolean,
+    /**
+     * The running measure is an automatic one (the dashboard's live heart rate): it never holds a
+     * sync back — the controller's start makes it stand down ([HistoryDrainController.syncNow]).
+     */
+    private val autoMeasuring: () -> Boolean = { false },
+    /** The "Disconnect after syncing" switch itself, in front or not: an owed catch-up off the link follows it. */
+    private val disconnectSwitch: () -> Boolean = disconnectAfterSync,
 ) {
+    /**
+     * This link's link-up sync was refused because the user's measure held the link: owed on this
+     * link, evaluated again the moment a measure ends, served by any sync that starts. The link
+     * going down drops it (the next link-up decides afresh).
+     */
+    @Volatile
+    private var linkUpOwed = false
+
     /** A link-up sync held back by the night, owed once the quiet ends. Touched only by the link's one collection (one block at a time). */
     @Volatile
     private var catchUpOwed = false
+
+    /**
+     * The owed catch-up's link was closed by the night's own link-up rule (not by the user, not
+     * dropped): only then does the catch-up connect the ring itself. Touched by the same collection.
+     */
+    @Volatile
+    private var nightClosedLink = false
 
     /** When a descriptor last confirmed the wearer was up. */
     private val wakeConfirmedAt = AtomicReference<Instant?>(null)
@@ -136,7 +159,9 @@ class SyncTriggers(
 
     /** Starts following the link and the syncs. Called once, by the session's start. */
     fun start() {
-        scope.launch { sync.isSyncing.collect { syncing -> if (!syncing) ownSync.set(false) } }
+        scope.launch { sync.isSyncing.collect { syncing -> if (syncing) linkUpOwed = false else ownSync.set(false) } }
+        // An owed link-up runs as soon as the measure that refused it ends, not a tick later.
+        scope.launch { isMeasuring.collect { measuring -> if (!measuring && linkUpOwed) pokes.trySend(Unit) } }
         scope.launch {
             sync.state.collect { state ->
                 val report = state.last ?: return@collect
@@ -150,6 +175,7 @@ class SyncTriggers(
             // collectLatest joins the cancelled block before the next starts: the blocks never overlap.
             linkState.collectLatest { state ->
                 if (state != LinkState.Authenticated) {
+                    linkUpOwed = false
                     catchUpOffLink()
                     return@collectLatest
                 }
@@ -191,24 +217,35 @@ class SyncTriggers(
         return NightWindow.resolve(nights, wallClock(), sources.zone()).also { lastWindow.set(it) }
     }
 
+    /**
+     * Whether the night is quiet now: the same window and wake confirmation the automatic syncs
+     * follow. The dashboard starts no automatic live measure while it is.
+     */
+    suspend fun nightQuietNow(): Boolean = nightWindow()?.isQuiet(wallClock(), wakeConfirmedAt.get()) == true
+
     /** One link-up; returns false when it closed the link (the sync-and-disconnect mode holds no idle link). */
     private suspend fun onLinkUp(): Boolean {
         // Taken first, on every path: the mark belongs to this link-up and no later one.
         val byUser = takeUserLinkUp()
         val now = wallClock()
+        linkUpOwed = false
+        val lastComplete = sources.marks.lastCompleteSync.notAfter(now)
+        // Unfinished: paused, or ended NOT_CONNECTED on a link that was left to come up — this link-up is its sync.
+        val unfinished = sync.state.value.last?.let { it.paused || it.outcome == SyncOutcome.NOT_CONNECTED } == true
+        val throttled = lastComplete != null && !unfinished && Duration.between(lastComplete, now) < THROTTLE
         busyReason()?.let { reason ->
             // The catch-up's own connect brings this link-up: the sync running is the one wanted.
             if (!(reason == AutoSyncSkipReason.ALREADY_SYNCING && ownSync.get())) skipped(now, AutoSyncTrigger.LINK_UP, reason)
+            // The user's measure holds the link: a sync this link-up would have run (not throttled, not
+            // in the night's quiet) runs once that measure ends (evaluateHeld).
+            if (reason == AutoSyncSkipReason.MEASURING && !throttled && !nightQuietNow()) linkUpOwed = true
             return true
         }
-        val lastComplete = sources.marks.lastCompleteSync.notAfter(now)
         if (lastComplete == null) {
             start(AutoSyncTrigger.LINK_UP, "link-up, no complete sync yet")
             return true
         }
-        // Unfinished: paused, or ended NOT_CONNECTED on a link that was left to come up — this link-up is its sync.
-        val unfinished = sync.state.value.last?.let { it.paused || it.outcome == SyncOutcome.NOT_CONNECTED } == true
-        if (!unfinished && Duration.between(lastComplete, now) < THROTTLE) {
+        if (throttled) {
             // The sync-and-disconnect mode holds no idle link it brought up itself; a link the user
             // asked for is theirs (a measure may be about to start on it), and a running measure
             // was already a skip above.
@@ -232,6 +269,8 @@ class SyncTriggers(
             val why = if (close) "; disconnecting until then" else ""
             log("sync-trigger: link-up inside the night; the sync waits for the night's end$why")
             skipped(now, AutoSyncTrigger.LINK_UP, AutoSyncSkipReason.NIGHT_QUIET, disconnected = close)
+            // Only a link this rule closed is reconnected by the catch-up; a kept one the user later closes stays closed.
+            nightClosedLink = close
             if (close) disconnect()
             return !close
         }
@@ -249,7 +288,10 @@ class SyncTriggers(
      * the held link's own evaluation runs the catch-up.
      */
     private suspend fun catchUpOffLink() {
-        while (catchUpOwed && disconnectAfterSync()) {
+        // The switch itself, not whether the app is in front: opening the app before the night ends
+        // must not drop a catch-up the switch's close made it owe (nothing else would start it).
+        // Only for a link the night's rule closed: a link the user closed stays closed.
+        while (catchUpOwed && nightClosedLink && disconnectSwitch()) {
             val now = wallClock()
             val busy = busyReason()
             if (busy != null) {
@@ -296,6 +338,11 @@ class SyncTriggers(
             val ends = if (window.learned) window.quietCeiling else window.window.end
             return untilOrTick(now, ends)
         }
+        if (linkUpOwed) {
+            // The link-up's sync the user's measure refused; refused again, it stays owed (start).
+            if (start(AutoSyncTrigger.LINK_UP, "link-up, after the measure that held it back")) linkUpOwed = false
+            return TICK_MILLIS
+        }
         if (catchUpOwed) {
             // Owed until a sync serves it: a refused start (a measure began meanwhile) is evaluated again.
             if (start(AutoSyncTrigger.CATCH_UP, "catch-up after the night")) catchUpOwed = false
@@ -321,30 +368,33 @@ class SyncTriggers(
 
     private data class Cadence(val due: Boolean, val last: Instant?)
 
-    /** Why no automatic sync can start now, or null when one can. */
+    /** Why no automatic sync can start now, or null when one can. An automatic measure stands down for a sync ([start]). */
     private fun busyReason(): AutoSyncSkipReason? = when {
         sync.isSyncing.value -> AutoSyncSkipReason.ALREADY_SYNCING
-        isMeasuring.value -> AutoSyncSkipReason.MEASURING
+        isMeasuring.value && !autoMeasuring() -> AutoSyncSkipReason.MEASURING
         else -> null
     }
 
     /**
      * Starts the [trigger]'s sync; returns whether a sync now serves it: this one started, or the
      * controller refused because another sync started since the check (it drains the same ring).
-     * False when no sync runs after the refusal (a measure refused it, even one that has ended
-     * since): the trigger is not served.
+     * False when no sync runs after the refusal (the user's measure refused it, even one that has
+     * ended since): the trigger is not served, and a refused link-up is owed ([linkUpOwed]).
      */
     private fun start(trigger: AutoSyncTrigger, reason: String): Boolean {
+        // A sync outranks the dashboard's automatic live measure: the controller makes it stand down
+        // and claims the link in one step; the drain's end starts it again.
         if (sync.syncNow()) {
             ownSync.set(true)
             log("sync-trigger: $reason")
             return true
         }
         // The controller refused: a sync or a measure started since the check. Served only by a sync
-        // that is running now; the controller marks it running before it publishes isSyncing.
-        val served = sync.state.value.syncing || sync.isSyncing.value
+        // that is running now (one that has claimed the link counts).
+        val served = sync.running
         val why = if (served) AutoSyncSkipReason.ALREADY_SYNCING else AutoSyncSkipReason.MEASURING
         skipped(wallClock(), trigger, why)
+        if (!served && trigger == AutoSyncTrigger.LINK_UP) linkUpOwed = true
         return served
     }
 

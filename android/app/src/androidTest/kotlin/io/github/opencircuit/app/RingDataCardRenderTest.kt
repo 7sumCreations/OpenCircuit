@@ -72,12 +72,12 @@ class RingDataCardRenderTest {
         show(
             RingDataUi(
                 headline = "Syncing…", syncing = true, syncEnabled = false, syncLabel = "Sync in progress",
-                help = "Keep the app open until the sync finishes. It disconnects when your data is saved.",
+                help = "Keep the app open until the sync finishes. The ring disconnects once you leave the app.",
             ),
         )
 
         compose.onNodeWithText("Syncing…").assertIsDisplayed()
-        compose.onNodeWithText("Keep the app open until the sync finishes. It disconnects when your data is saved.").assertIsDisplayed()
+        compose.onNodeWithText("Keep the app open until the sync finishes. The ring disconnects once you leave the app.").assertIsDisplayed()
         compose.onNodeWithText("Sync in progress").assertIsNotEnabled().performClick()
         assertEquals(emptyList<String>(), actions)
     }
@@ -136,7 +136,23 @@ class RingDataCardRenderTest {
 
         compose.onNodeWithText("Sleep channel done · 1,204 records").assertIsDisplayed()
         compose.onNodeWithText("All-day channel 612 records so far").assertIsDisplayed()
-        compose.onNodeWithText("Keep the app open until the sync finishes. It disconnects when your data is saved.").assertIsDisplayed()
+        compose.onNodeWithText("Keep the app open until the sync finishes. The ring disconnects once you leave the app.").assertIsDisplayed()
+    }
+
+    @Test
+    fun syncingKeepsWhatIsStoredOnScreenBesideTheProgress() {
+        val stored = StoredData(
+            oldest = Instant.parse("2026-09-12T06:00:00Z"),
+            newest = Instant.parse("2026-10-08T07:30:00Z"),
+            nights = 21,
+            lastNight = StoredLastNight(Instant.parse("2026-10-07T22:41:00Z"), Instant.parse("2026-10-08T06:02:00Z"), asleepMinutes = 441),
+        )
+        show(present(emptyList(), stored, sync = SyncState(syncing = true, channels = listOf(ChannelProgress("all-day", 120, 723, null, false)))))
+
+        compose.onNodeWithText("All-day channel 120 of 723 records").assertIsDisplayed()
+        compose.onNodeWithText("Stored on this phone").assertIsDisplayed()
+        compose.onNodeWithText("12 Sep – 8 Oct").assertIsDisplayed()
+        compose.onNodeWithText("21").assertIsDisplayed()
     }
 
     @Test
@@ -154,7 +170,7 @@ class RingDataCardRenderTest {
         compose.onNodeWithText("12 Sep – 8 Oct").assertIsDisplayed()
         compose.onNodeWithText("Nights").assertIsDisplayed()
         compose.onNodeWithText("21").assertIsDisplayed()
-        compose.onNodeWithText("23:41 → 07:02 · 7 h 21 m").assertIsDisplayed()
+        compose.onNodeWithText("Asleep 7 h 21 m · est. 23:41 → 07:02").assertIsDisplayed()
         compose.onNodeWithText("4,312 records · complete").assertIsDisplayed()
     }
 

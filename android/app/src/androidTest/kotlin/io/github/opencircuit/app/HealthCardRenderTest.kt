@@ -145,10 +145,10 @@ class HealthCardRenderTest {
     /** A card with no button draws no button. */
     @Test
     fun aStateWithNoButtonDrawsNone() {
-        draw(HealthCardUi(headline = "Health Connect is not available", body = "This phone has no Health Connect."))
+        draw(HealthCardUi(headline = "Health Connect isn't available here", body = "This profile can't use Health Connect."))
 
-        compose.onNodeWithText("Health Connect is not available").assertIsDisplayed()
-        compose.onNodeWithText("This phone has no Health Connect.").assertIsDisplayed()
+        compose.onNodeWithText("Health Connect isn't available here").assertIsDisplayed()
+        compose.onNodeWithText("This profile can't use Health Connect.").assertIsDisplayed()
         compose.onNodeWithText("Write to Health Connect now").assertDoesNotExist()
     }
 }

@@ -12,12 +12,7 @@ import io.github.opencircuit.app.details.ConnectionDetailsPresenter
 import io.github.opencircuit.app.details.ConnectionDetailsUi
 import io.github.opencircuit.app.details.DetailsInput
 import io.github.opencircuit.app.details.DetailsSources
-import io.github.opencircuit.app.health.HealthAccessState
-import io.github.opencircuit.app.health.HealthCardInput
-import io.github.opencircuit.app.health.HealthCardPresenter
-import io.github.opencircuit.app.health.HealthCardSources
-import io.github.opencircuit.app.health.HealthCardUi
-import io.github.opencircuit.app.health.HealthFlushState
+import io.github.opencircuit.app.details.StorageOutcome
 import io.github.opencircuit.app.live.LiveMeasureState
 import io.github.opencircuit.app.live.MeasureUi
 import io.github.opencircuit.app.live.measureUi
@@ -39,13 +34,18 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Everything the Ring screen shows. */
 data class RingUiState(
@@ -59,8 +59,6 @@ data class RingUiState(
     val details: ConnectionDetailsUi = ConnectionDetailsPresenter.present(DetailsInput()),
     /** The Ring data card: the last sync, Sync now and the "Disconnect after syncing" switch. */
     val ringData: RingDataUi = RingDataPresenter.present(RingDataInput(now = Instant.EPOCH)),
-    /** The Health Connect card; null when the screen has no Health Connect (the card is not drawn). */
-    val health: HealthCardUi? = null,
 )
 
 /**
@@ -97,8 +95,6 @@ class RingViewModel(
      * while nothing else changes (the link idle after a sync, the ring out of reach).
      */
     clockTicks: Flow<Unit> = everyMinute(),
-    /** What the Health Connect card shows and its Write now; null: no card (screens built without Health Connect). */
-    private val health: HealthCardSources? = null,
 ) : ViewModel(scope) {
 
     /** The Ring screen's state. */
@@ -109,6 +105,16 @@ class RingViewModel(
 
     /** The switch as shown; follows what was saved. */
     private val disconnectAfterSync = MutableStateFlow(prefs?.disconnectAfterSync ?: true)
+
+    /** Connection details is expanded on screen: only then is the store counted for its Storage row. */
+    private val storageWanted = MutableStateFlow(false)
+
+    /** The inputs the Connection details card was last drawn from; Copy re-presents them with a fresh Storage count. */
+    @Volatile
+    private var latestDetails = DetailsInput()
+
+    /** The store's count source, kept for Copy's one-shot count; null when the app keeps no store. */
+    private val storageForCopy: Flow<StorageOutcome>? = details.storage
 
     init {
         fun render(parts: LinkParts, flow: ConnectFlowState, adapter: AdapterState?, detailsInput: DetailsInput, disconnectAfter: Boolean): RingUiState {
@@ -126,7 +132,9 @@ class RingViewModel(
                 } else {
                     null
                 },
-                details = ConnectionDetailsPresenter.present(detailsInput.copy(scanToSelectedMillis = flow.scanToSelectedMillis, zone = zone())),
+                details = ConnectionDetailsPresenter.present(
+                    detailsInput.copy(scanToSelectedMillis = flow.scanToSelectedMillis, zone = zone()).also { latestDetails = it },
+                ),
                 ringData = RingDataPresenter.present(
                     RingDataInput(
                         sync = parts.sync,
@@ -154,12 +162,27 @@ class RingViewModel(
                 }.combine(session.liveMeasure.state.map { it.evidence }.distinctUntilChanged()) { input, evidence -> input.copy(lastMeasure = evidence) }
                     .combine(session.syncRecords.entries) { input, log -> input.copy(syncLog = log) }
                     .combine(session.triggers?.skips ?: flowOf(null)) { input, skips -> input.copy(autoSyncSkips = skips) }
+                    .combine(session.leaveEvents) { input, events -> input.copy(leaveEvents = events) }
             }
         }
         val scanKept = details.scanMatch != null
+        // The Storage line starts "not available"; the store is counted only while Connection details
+        // is expanded (the counts read whole tables), and the last count stays when it collapses.
+        val storageSource = details.storage
+        val storage: Flow<StorageOutcome?> = if (storageSource == null) {
+            flowOf(null)
+        } else {
+            storageWanted.flatMapLatest { wanted -> if (wanted) storageSource else emptyFlow() }.onStart<StorageOutcome?> { emit(null) }
+        }
+        // A count replaces an earlier failure and a failure an earlier count; the row shows the latest.
         val detailsInput: Flow<DetailsInput> =
-            combine(sessionDetails, details.pairingOutcome, details.scanMatch ?: flowOf(null)) { input, pairing, scan ->
-                input.copy(pairing = pairing, scan = scan, scanKept = scanKept)
+            combine(sessionDetails, details.pairingOutcome, details.scanMatch ?: flowOf(null), storage, storageWanted) { input, pairing, scan, stored, asked ->
+                input.copy(
+                    pairing = pairing, scan = scan, scanKept = scanKept,
+                    storage = (stored as? StorageOutcome.Counted)?.report,
+                    storageFailure = (stored as? StorageOutcome.Failed)?.reason,
+                    storageAsked = asked && storageSource != null,
+                )
             }
 
         val linkParts: Flow<LinkParts> = current.flatMapLatest { session ->
@@ -181,21 +204,46 @@ class RingViewModel(
         val flowState: StateFlow<ConnectFlowState> = connectFlow?.state ?: MutableStateFlow(ConnectFlowState())
         val initialDetails = DetailsInput(pairing = details.pairingOutcome.value, scanKept = scanKept, scan = details.scanMatch?.value)
         val switchAndClock: Flow<Boolean> = disconnectAfterSync.combine(clockTicks) { on, _ -> on }
-        // The Health Connect card follows its own sources; "Last written" moves on with the screen's clock ticks.
-        fun withHealth(state: RingUiState, access: HealthAccessState?, flush: HealthFlushState?): RingUiState =
-            if (access == null || flush == null) state else state.copy(health = HealthCardPresenter.present(HealthCardInput(access, flush, wallClock())))
-        val accessFlow: Flow<HealthAccessState?> = health?.access ?: flowOf(null)
-        val flushFlow: Flow<HealthFlushState?> = health?.flush ?: flowOf(null)
-        uiState = combine(combine(linkParts, flowState, adapterState, detailsInput, switchAndClock, ::render), accessFlow, flushFlow, ::withHealth)
-            .stateIn(
-                scope,
-                SharingStarted.Eagerly,
-                withHealth(
-                    render(LinkParts(), flowState.value, adapterState.value, initialDetails, disconnectAfterSync.value),
-                    health?.access?.value,
-                    health?.flush?.value,
-                ),
-            )
+        uiState = combine(linkParts, flowState, adapterState, detailsInput, switchAndClock, ::render)
+            .stateIn(scope, SharingStarted.Eagerly, render(LinkParts(), flowState.value, adapterState.value, initialDetails, disconnectAfterSync.value))
+    }
+
+    private companion object {
+        /** How long Copy waits for its one count before the row says "counting…". */
+        const val COPY_COUNT_WAIT_MILLIS = 3_000L
+    }
+
+    private val copyPending = AtomicBoolean(false)
+
+    /**
+     * [copyTextWithStorage] for a tap on Copy: null when an earlier tap's copy is still counting
+     * (that one will put its text on the clipboard; a second would only overlap it).
+     */
+    suspend fun copyDetailsText(): String? {
+        if (!copyPending.compareAndSet(false, true)) return null
+        try {
+            return copyTextWithStorage()
+        } finally {
+            copyPending.set(false)
+        }
+    }
+
+    /**
+     * The Connection details text for the clipboard, with a real Storage row. Copy is drawn on the
+     * collapsed card too, where the store is not counted, so this takes one count of its own (the
+     * first outcome, a count or a failure) and waits [COPY_COUNT_WAIT_MILLIS] for it; past that the
+     * row says "counting…". The count is not kept: the store is read once, not watched.
+     */
+    suspend fun copyTextWithStorage(): String {
+        val source = storageForCopy ?: return uiState.value.details.copyText
+        val outcome = withTimeoutOrNull(COPY_COUNT_WAIT_MILLIS) { source.first() }
+        val shown = latestDetails
+        val input = when (outcome) {
+            is StorageOutcome.Counted -> shown.copy(storage = outcome.report, storageFailure = null, storageAsked = true)
+            is StorageOutcome.Failed -> shown.copy(storage = null, storageFailure = outcome.reason, storageAsked = true)
+            null -> shown.copy(storageAsked = true)
+        }
+        return ConnectionDetailsPresenter.present(input).copyText
     }
 
     /**
@@ -208,13 +256,11 @@ class RingViewModel(
             is RingAction.Pick -> connectFlow?.pick(action.ring)
             // The clipboard is the activity's; the text is uiState's details.copyText.
             RingAction.CopyDetails -> Unit
+            is RingAction.DetailsShown -> storageWanted.value = action.shown
             // A ring on its charger is not on a finger: no new measure (the button is disabled too).
             is RingAction.Measure -> controller?.let { if (!it.deviceStatus.state.value.onCharger) it.liveMeasure.start(action.mode) }
             RingAction.StopMeasure -> controller?.liveMeasure?.stop()
-            RingAction.SyncNow -> controller?.sync?.syncNow()
-            RingAction.WriteHealthNow -> health?.writeNow?.invoke()
-            // Health Connect's permission screen is the activity's (the activity result registry).
-            RingAction.ConnectHealth, RingAction.OpenHealthSettings -> Unit
+            RingAction.SyncNow -> controller?.syncNow()
             is RingAction.SetDisconnectAfterSync -> {
                 if (prefs?.setDisconnectAfterSync(action.on) == false) {
                     // Not saved: the switch shows what is kept, so the user sees it did not change.

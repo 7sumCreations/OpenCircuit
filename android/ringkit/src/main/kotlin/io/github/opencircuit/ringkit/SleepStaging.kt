@@ -118,6 +118,12 @@ object SleepStaging {
         val cadenceWakeMaxQuietEpochs: Int = 240,
         /** Whether the staged path honours the skin-temperature wear gate. `false` drops the samples. */
         val stagedWearGate: Boolean = true,
+        /**
+         * Shortest lead-in (epochs) between onset and the start of the ring's sleep program that the
+         * evidence-free lead-in trim judges at all. 0 disables the trim (upstream's behaviour). An
+         * Android departure from upstream — see [markEvidenceFreeLeadInAwake].
+         */
+        val evidenceLeadInMinEpochs: Int = 16,
     ) {
         init {
             require(deepHRPercentile.isFinite()) { "deepHRPercentile must be finite, was $deepHRPercentile" }
@@ -396,6 +402,8 @@ object SleepStaging {
         // Leading edge: trim a quiet wind-down, then push onset past a pre-sleep wake block.
         markDescentOnsetAwake(awake, smHR, motionAwake, sleepFloor, tuning)
         markLeadInWakeOnset(awake, tuning)
+        // A still, calm evening before the ring started measuring sleep is not sleep.
+        markEvidenceFreeLeadInAwake(awake, smHR, vitals, tuning)
 
         // Trailing edge: the HR point-of-no-return, held back by the rescue AND the vitals softening.
         val lastVitalsSoftened = (0 until n).lastOrNull { motionAwakeStrict[it] && !motionAwake[it] }
@@ -688,6 +696,50 @@ object SleepStaging {
         }
         if (longest >= tuning.minConsolidatedSleepEpochs) return
         for (k in 0..blockEnd) awake[k] = true
+    }
+
+    /**
+     * Mark a still-but-awake EVENING before the ring's sleep program as awake. Android departure
+     * from upstream (PORTING.md): upstream lets any still block whose smoothed HR stays under
+     * `floor + wakeHRMarginBPM` count as sleep, and its only lead-in trim
+     * ([markDescentOnsetAwake]) seeks the settle within the first [Tuning.onsetSearchEpochs] — so a
+     * seated evening longer than that at a calm HR was staged as sleep from the moment the wearer sat
+     * down.
+     *
+     * The ring's own witness decides where sleep evidence starts: the first strict sleep-vitals epoch
+     * with a second one inside [Tuning.onsetSustainEpochs] (the SpO2 duty cycle, PROTOCOL.md). The
+     * lead-in from onset to there carries no such evidence; when it is at least
+     * [Tuning.evidenceLeadInMinEpochs] long, everything up to the END of its last sustained
+     * ([Tuning.onsetSustainEpochs]) run of smoothed HR ABOVE the night's own sleeping range — the
+     * [Tuning.remHRPercentile] of the vitals-backed asleep epochs — is awake. A lead-in whose HR has
+     * already dropped to the sleeping level keeps its sleep, so a ring that starts its program late
+     * cannot cut real early sleep. No sleep-vitals in the run → no-op. Only ever ADDS awake, before
+     * the sleep evidence; mutates [awake] in place.
+     */
+    internal fun markEvidenceFreeLeadInAwake(awake: BooleanArray, smHR: List<Double>, vitals: List<Boolean>, tuning: Tuning) {
+        val sustain = tuning.onsetSustainEpochs
+        if (tuning.evidenceLeadInMinEpochs <= 0 || sustain <= 0) return
+        val n = awake.size
+        if (smHR.size != n || vitals.size != n) return
+        val (lo, hi) = sleepSpan(awake, sustain) ?: return
+        // Where the ring's sleep program is running: a sleep-vitals epoch with another one close behind.
+        val programStart = (lo..hi).firstOrNull { i -> vitals[i] && (i until minOf(n, i + sustain)).count { vitals[it] } >= 2 }
+            ?: return
+        if (programStart - lo < tuning.evidenceLeadInMinEpochs) return
+        val sleeping = (programStart..hi).filter { !awake[it] }.map { smHR[it] }.sorted()
+        if (sleeping.size < sustain) return
+        val ceiling = percentile(sleeping, tuning.remHRPercentile)
+        var lastAboveEnd: Int? = null
+        var i = lo
+        while (i < programStart) {
+            if (!(smHR[i] > ceiling)) { i++; continue }
+            var j = i
+            while (j + 1 < programStart && smHR[j + 1] > ceiling) j++
+            if (j - i + 1 >= sustain) lastAboveEnd = j
+            i = j + 1
+        }
+        val end = lastAboveEnd ?: return
+        for (k in 0..end) awake[k] = true
     }
 
     /** Test seam for the percentile helper: [percentile] of [xs] sorted. */

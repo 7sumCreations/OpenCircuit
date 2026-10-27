@@ -107,9 +107,9 @@ class HealthCardCompleteTest {
                     val label = "available=$available granted=$granted asked=$asked failed=$failed skin=$skin catching=$catching"
                     headlines += ui.headline
                     if (available == false) {
-                        assertEquals("Health Connect is not available", ui.headline, label)
+                        assertEquals("Health Connect isn't available here", ui.headline, label)
                         assertNull(ui.action, label)
-                        assertFalse(ui.buttonEnabled, label)
+                        assertNull(ui.button, label)
                         assertEquals(emptyList(), ui.notes, label)
                         continue
                     }
@@ -132,7 +132,7 @@ class HealthCardCompleteTest {
                     assertFalse("Catching up" in warning, label)
                 }
         assertEquals(360, cases)
-        assertEquals(setOf("Health Connect is not available", "Not connected", "Connected"), headlines)
+        assertEquals(setOf("Health Connect isn't available here", "Not connected", "Connected"), headlines)
     }
 
     /**

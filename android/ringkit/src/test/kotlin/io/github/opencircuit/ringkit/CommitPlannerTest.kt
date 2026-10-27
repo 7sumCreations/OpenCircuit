@@ -135,6 +135,31 @@ class CommitPlannerTest {
         assertEquals(listOf(61), plan.chunks.single().records.map { it.raw[4].toInt() })
     }
 
+    // MARK: hold-back boundary across two syncs
+
+    @Test
+    fun aPartialSyncFollowedByACompleteOneStoresEveryDeliveredRecordExactlyOnce() {
+        // A guard for the real-phone report of a one-record sleep gap after a held-back sync: the
+        // hold-back keeps whole pages and loses no counter. Sync 1 is cut at 750 (page 2 straddles it).
+        val first = CommitPlanner.plan(listOf(page(1, 150, 300, 450), page(2, 600, 750, 900)), Drained.Through(750))
+        val storedFirst = first.chunks.flatMap { counters(it.records) }
+        assertEquals(listOf(150L, 300, 450, 600, 750), storedFirst)
+        assertEquals(listOf(2L), first.kept) // page 2 holds 900, which is held back whole
+
+        // Sync 2 completes: the kept page is still journaled and the ring re-sends the unacknowledged page.
+        val second = CommitPlanner.plan(listOf(page(2, 600, 750, 900), page(3, 600, 750, 900), page(4, 1_050)), Drained.Everything)
+        val storedSecond = second.chunks.flatMap { counters(it.records) }
+        assertEquals(listOf(600L, 750, 900, 1_050), storedSecond)
+
+        // The store's ingest keeps only samples newer than its cursor (750 after sync 1): nothing is lost or doubled.
+        val newToTheStore = storedSecond.filter { it > storedFirst.max() }
+        val everything = storedFirst + newToTheStore
+        assertEquals(listOf(150L, 300, 450, 600, 750, 900, 1_050), everything)
+        assertEquals(emptyList(), second.kept)
+        // Every neighbouring pair is one epoch apart: no counter lost across the hold-back boundary.
+        assertEquals(List(6) { 150L }, everything.zipWithNext { a, b -> b - a })
+    }
+
     // MARK: chunks
 
     @Test

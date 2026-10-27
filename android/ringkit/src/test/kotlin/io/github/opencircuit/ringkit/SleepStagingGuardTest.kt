@@ -107,9 +107,11 @@ class SleepStagingGuardTest {
         assertEquals(20, t.cadenceWakeQuietEpochs)
         assertEquals(240, t.cadenceWakeMaxQuietEpochs)
         assertEquals(true, t.stagedWearGate)
-        // Upstream has 35 knobs; a knob added without a pinned default fails here.
+        // Android-only (PORTING.md, the evidence-free lead-in departure): 0 is upstream's behaviour.
+        assertEquals(16, t.evidenceLeadInMinEpochs)
+        // Upstream has 35 knobs, plus the one Android adds; a knob added without a pinned default fails here.
         val knobs = SleepStaging.Tuning::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-        assertEquals(35, knobs.size, knobs.map { it.name }.toString())
+        assertEquals(36, knobs.size, knobs.map { it.name }.toString())
     }
 
     @Test

@@ -20,6 +20,7 @@ import io.github.opencircuit.app.details.ConnectionDetailsPresenter
 import io.github.opencircuit.app.details.ConnectionDetailsUi
 import io.github.opencircuit.app.details.DIAGNOSTICS_HINT
 import io.github.opencircuit.app.details.DetailsInput
+import io.github.opencircuit.app.details.StorageReport
 import io.github.opencircuit.app.session.ConnectionTimings
 import io.github.opencircuit.app.session.DispatchCounts
 import io.github.opencircuit.app.session.SessionTeardowns
@@ -34,6 +35,7 @@ import io.github.opencircuit.ringkit.SyncMeasurement.CapacityKind
 import io.github.opencircuit.ringkit.SyncMeasurement.CapacityVerdict
 import io.github.opencircuit.ringkit.SyncMeasurement.Continuity
 import io.github.opencircuit.ringkit.SyncMeasurement.ContinuityKind
+import io.github.opencircuit.store.StoreFootprint
 import io.github.opencircuit.store.SyncLogChannel
 import io.github.opencircuit.store.SyncLogEntry
 import java.time.Duration
@@ -58,6 +60,7 @@ class ConnectionDetailsRenderTest {
     val compose = createComposeRule()
 
     private var copies = 0
+    private val shown = mutableListOf<Boolean>()
 
     private val ring = RememberedRing("AA:BB:CC:DD:EE:FF", AddressType.RANDOM, "RingConn Gen2-EEFF")
 
@@ -89,7 +92,7 @@ class ConnectionDetailsRenderTest {
         compose.setContent {
             OpenCircuitTheme {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    ConnectionDetailsCard(details, onCopy = { copies++ })
+                    ConnectionDetailsCard(details, onCopy = { copies++ }, onShownChange = { shown += it })
                 }
             }
         }
@@ -142,6 +145,32 @@ class ConnectionDetailsRenderTest {
         compose.onNodeWithText("Copy").performScrollTo().performClick()
 
         assertEquals(1, copies)
+    }
+
+    @Test
+    fun showAllGivesTheStorageLine() {
+        val footprint = StoreFootprint(
+            rowsPerTable = linkedMapOf(
+                "stored_sample" to 43_200L, "stored_daily" to 30L, "stored_step_sample" to 2_880L,
+                "stored_daytime_temp" to 1_440L, "stored_sleep_summary" to 30L, "stored_nap" to 0L,
+            ),
+            samplesPerKind = linkedMapOf("heartRate" to 17_280L),
+            firstSample = Instant.parse("2026-09-21T00:00:00Z"),
+            lastSample = Instant.parse("2026-10-20T23:00:00Z"),
+        )
+        show(details(DetailsInput(storage = StorageReport(fileBytes = 3_670_016L, footprint = footprint))))
+
+        assertEquals("collapsed: nothing reported", emptyList<Boolean>(), shown)
+        compose.onNodeWithText("Show all").performClick()
+        compose.onNodeWithText("Storage").performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(true), shown)
+        compose.onNodeWithText(
+            "3.5 MB on disk (database + log) · samples from 21 Sep 2026 to 20 Oct 2026 · samples 43,200 (heart rate 17,280) · " +
+                "day totals 30 · step deltas 2,880 · daytime temperatures 1,440 · nights 30 · naps 0",
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Hide").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(true, false), shown)
     }
 
     @Test

@@ -55,6 +55,20 @@ class RingDataCardStateTest {
         RingDataInput(sync = sync, log = log, stored = stored, liveFirmware = liveFirmware, disconnectAfterSync = true, now = now, zone = zone, measuring = measuring),
     )
 
+    // ---- The switch's words: it acts once the user leaves the app ----
+
+    @Test
+    fun theSwitchSaysTheRingDisconnectsOnceTheUserLeavesTheApp() {
+        assertEquals(
+            "The ring stays connected while the app is open and disconnects once you leave it. Steps and skin temperature are only recorded while it is connected.",
+            card().help,
+        )
+        val off = RingDataPresenter.present(RingDataInput(sync = SyncState(), disconnectAfterSync = false, now = now))
+        assertEquals("Steps and skin temperature are only recorded while the ring is connected.", off.help)
+        val syncing = card(sync = SyncState(syncing = true))
+        assertEquals("Keep the app open until the sync finishes. The ring disconnects once you leave the app.", syncing.help)
+    }
+
     // ---- Results ----
 
     @Test
@@ -208,8 +222,9 @@ class RingDataCardStateTest {
         val ui = card(log = listOf(entry(stored = 10)), stored = stored, zone = zone)
         assertEquals("12 Sep – 8 Oct", ui.storedRange)
         assertEquals("21", ui.nights)
-        // 22:41Z / 06:02Z are 23:41 / 07:02 in London (BST).
-        assertEquals("23:41 → 07:02 · 7 h 21 m", ui.lastNight)
+        // 22:41Z / 06:02Z are 23:41 / 07:02 in London (BST). The duration is time ASLEEP, said so,
+        // and the times are the estimated sleep window, said so — never more than the estimate.
+        assertEquals("Asleep 7 h 21 m · est. 23:41 → 07:02", ui.lastNight)
     }
 
     @Test
@@ -287,12 +302,39 @@ class RingDataCardStateTest {
     }
 
     @Test
-    fun noWarningWhileSyncing() {
-        val ui = card(log = listOf(drainedAt(8.0)), sync = SyncState(syncing = true, channels = listOf(ChannelProgress("sleep", 6, 30, null, false))))
+    fun whileSyncingWhatIsStoredAndTheOverdueWarningStayBesideTheProgress() {
+        val zone = ZoneId.of("Europe/London")
+        val stored = StoredData(
+            oldest = Instant.parse("2026-09-12T06:00:00Z"),
+            newest = Instant.parse("2026-10-08T07:30:00Z"),
+            nights = 21,
+            lastNight = StoredLastNight(Instant.parse("2026-10-07T22:41:00Z"), Instant.parse("2026-10-08T06:02:00Z"), asleepMinutes = 441),
+        )
+        val ui = card(log = listOf(drainedAt(8.0)), stored = stored, zone = zone, sync = SyncState(syncing = true, channels = listOf(ChannelProgress("sleep", 6, 30, null, false))))
+
         assertEquals("Syncing…", ui.headline)
-        assertNull(ui.overdue)
+        assertTrue(ui.syncing)
         assertEquals(listOf("Sleep channel 6 of 30 records"), ui.progress)
         assertFalse(ui.syncEnabled)
+        assertEquals("Syncing…", ui.syncLabel)
+        assertEquals("12 Sep – 8 Oct", ui.storedRange)
+        assertEquals("21", ui.nights)
+        assertEquals("Asleep 7 h 21 m · est. 23:41 → 07:02", ui.lastNight)
+        // The warning stays, but does not ask for the sync that is already running.
+        assertEquals("Your ring keeps about 7 days of data. Keep the app open until this sync finishes so nothing is lost.", ui.overdue)
+        assertEquals(OverdueLevel.RED, ui.overdueLevel)
+        // The running sync replaces the last one's result row: it is not the latest word any more.
+        assertNull(ui.lastSync)
+    }
+
+    @Test
+    fun whileSyncingWithNothingStoredYetTheStoredRowsAreEmpty() {
+        val ui = card(sync = SyncState(syncing = true))
+        assertEquals("Syncing…", ui.headline)
+        assertNull(ui.storedRange)
+        assertNull(ui.nights)
+        assertNull(ui.lastNight)
+        assertNull(ui.overdue)
     }
 
     @Test

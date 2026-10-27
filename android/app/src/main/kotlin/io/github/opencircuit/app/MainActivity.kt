@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -21,7 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.opencircuit.app.connect.AndroidPermissionReader
@@ -31,6 +35,7 @@ import io.github.opencircuit.app.connect.PairingSheet
 import io.github.opencircuit.app.connect.ScanStep
 import io.github.opencircuit.app.health.HealthCardSources
 import io.github.opencircuit.app.health.HealthSettingsLink
+import io.github.opencircuit.app.onboarding.AppNavigation
 import io.github.opencircuit.app.onboarding.Destination
 import io.github.opencircuit.app.onboarding.LaunchFlow
 import io.github.opencircuit.app.onboarding.OnboardingScreen
@@ -38,12 +43,22 @@ import io.github.opencircuit.app.ring.LinkAction
 import io.github.opencircuit.app.ring.RingAction
 import io.github.opencircuit.app.ring.RingScreen
 import io.github.opencircuit.app.ring.RingViewModel
+import io.github.opencircuit.app.settings.SettingsAction
+import io.github.opencircuit.app.settings.SettingsScreen
+import io.github.opencircuit.app.settings.SettingsViewModel
+import io.github.opencircuit.app.today.TodayAction
+import io.github.opencircuit.app.today.TodayScreen
+import io.github.opencircuit.app.today.TodayViewModel
+import io.github.opencircuit.app.today.todayCommands
+import io.github.opencircuit.app.today.todaySession
+import io.github.opencircuit.app.ui.AppShell
 import io.github.opencircuit.app.ui.OpenCircuitTheme
 import io.github.opencircuit.health.HealthPermission
 import io.github.opencircuit.health.JetpackHealthConnect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The single activity. It owns what only an activity can do: the Nearby-devices dialog, Android's
@@ -80,7 +95,37 @@ class MainActivity : ComponentActivity() {
                     container.detailsSources,
                     prefs = container.appPrefs,
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                )
+            }
+        }
+    }
+
+    private val settingsViewModel: SettingsViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                SettingsViewModel(
+                    switch = container.healthSwitch,
                     health = HealthCardSources(container.healthAccess.state, container.healthFlush.state, writeNow = container.healthFlush::request),
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                    wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                )
+            }
+        }
+    }
+
+    private val todayViewModel: TodayViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                TodayViewModel(
+                    source = container.todaySource,
+                    session = todaySession(container.ringSessions),
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                    wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                    log = container.log,
+                    commands = todayCommands(container.ringSessions),
+                    saved = createSavedStateHandle(),
+                    prefs = container.appPrefs,
+                    healthNotice = container.healthNotice,
                 )
             }
         }
@@ -114,19 +159,66 @@ class MainActivity : ComponentActivity() {
         setContent {
             OpenCircuitTheme {
                 var destination by rememberSaveable { mutableStateOf(launch.start) }
-                when (destination) {
-                    Destination.Onboarding -> OnboardingScreen(onDone = { destination = launch.finishOnboarding() })
-                    Destination.Ring -> {
-                        // A grant or refusal made in Settings has no callback: read it on every resume.
-                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                            ringViewModel.onResume(permissionReader.read())
-                            // A grant or revoke made in Health Connect's settings has no callback either.
-                            container.healthAccess.refresh()
+                if (!AppNavigation.runsSession(destination)) {
+                    OnboardingScreen(onDone = { destination = launch.finishOnboarding() })
+                } else {
+                    // The ring session starts here, whatever tab is open: the first composition after
+                    // onboarding builds the Ring view model, whose start reconnects the remembered ring.
+                    val sheet by ringViewModel.pairingSheet.collectAsStateWithLifecycle()
+                    LaunchedEffect(sheet) { sheet?.let(::showPairingSheet) }
+                    // A grant or refusal made in Settings has no callback: read it on every resume.
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                        ringViewModel.onResume(permissionReader.read())
+                        // A grant or revoke made in Health Connect's settings has no callback either.
+                        container.healthAccess.refresh()
+                    }
+                    val back = AppNavigation.back(destination)
+                    BackHandler(enabled = back != null) { back?.let { destination = it } }
+                    AppShell(current = destination, onSelect = { destination = it }) { inner ->
+                        when (destination) {
+                            Destination.Today -> {
+                                // Live heart rate after a sync runs only while Today is resumed (AutoLive).
+                                // A rotation is not leaving Today: the live measure runs on through it.
+                                LifecycleResumeEffect(Unit) {
+                                    container.todayVisible.value = true
+                                    onPauseOrDispose { if (!isChangingConfigurations) container.todayVisible.value = false }
+                                }
+                                val state by todayViewModel.uiState.collectAsStateWithLifecycle()
+                                // Composed after the tabs' handler, so back closes an open trend first.
+                                BackHandler(enabled = state.detail != null) { todayViewModel.onAction(TodayAction.CloseDetail) }
+                                TodayScreen(
+                                    state = state,
+                                    onAction = {
+                                        when (it) {
+                                            TodayAction.OpenRing -> destination = Destination.Ring
+                                            // The notice's Open Settings: the tab opens, and the notice is dismissed.
+                                            TodayAction.OpenSettings -> {
+                                                todayViewModel.onAction(it)
+                                                destination = Destination.Settings
+                                            }
+                                            else -> todayViewModel.onAction(it)
+                                        }
+                                    },
+                                    modifier = inner,
+                                    animate = !reducedMotion(),
+                                )
+                            }
+                            Destination.Ring -> {
+                                val state by ringViewModel.uiState.collectAsStateWithLifecycle()
+                                RingScreen(
+                                    state = state,
+                                    onAction = ::onRingAction,
+                                    modifier = inner,
+                                    pulse = !reducedMotion(),
+                                    detailsTools = VariantLinks.detailsTools,
+                                )
+                            }
+                            Destination.Settings -> {
+                                val state by settingsViewModel.uiState.collectAsStateWithLifecycle()
+                                SettingsScreen(state = state, onAction = ::onSettingsAction, modifier = inner)
+                            }
+                            Destination.Onboarding -> Unit
                         }
-                        val state by ringViewModel.uiState.collectAsStateWithLifecycle()
-                        val sheet by ringViewModel.pairingSheet.collectAsStateWithLifecycle()
-                        LaunchedEffect(sheet) { sheet?.let(::showPairingSheet) }
-                        RingScreen(state = state, onAction = ::onRingAction, pulse = !reducedMotion(), detailsTools = VariantLinks.detailsTools)
                     }
                 }
             }
@@ -134,35 +226,40 @@ class MainActivity : ComponentActivity() {
     }
 
     // A sync is paused when the user leaves the app and resumed on return (SyncLifecycle decides;
-    // no foreground service in this version). Through the session, never through the view model,
-    // which is only built once the Ring screen shows.
+    // no foreground service in this version). Through the session, never through the view model:
+    // before onboarding ends there is none.
     override fun onStart() {
         super.onStart()
+        container.appInForeground.value = true
         container.adapterStates.start()
         container.ringSessions.current.value?.sync?.onAppStarted()
+        // A link the switch closed when the user left comes back with them.
+        container.ringSessions.current.value?.onAppReturned()
     }
 
+    // Out of front first, so a sync this stop pauses closes the link at its end when the switch says
+    // so; then an idle held link closes too ("Disconnect after syncing" acts only once the user left).
     override fun onStop() {
+        if (!isChangingConfigurations) container.appInForeground.value = false
         container.ringSessions.current.value?.sync?.onAppStopped(isChangingConfigurations)
+        container.ringSessions.current.value?.onAppLeft(container.appPrefs.disconnectAfterSync, isChangingConfigurations)
         container.adapterStates.stop()
         super.onStop()
+    }
+
+    /** The Health Connect card's permission screen and settings page are the activity's; the rest is the view model's. */
+    private fun onSettingsAction(action: SettingsAction) {
+        when (action) {
+            SettingsAction.ConnectHealth -> askForHealthConnect()
+            SettingsAction.OpenHealthSettings -> openHealthConnectSettings()
+            else -> settingsViewModel.onAction(action)
+        }
     }
 
     private fun onRingAction(action: RingAction) {
         if (action == RingAction.CopyDetails) {
             copyConnectionDetails()
             return
-        }
-        when (action) {
-            RingAction.ConnectHealth -> {
-                askForHealthConnect()
-                return
-            }
-            RingAction.OpenHealthSettings -> {
-                openHealthConnectSettings()
-                return
-            }
-            else -> Unit
         }
         if (action !is RingAction.Link) {
             ringViewModel.onAction(action)
@@ -204,16 +301,23 @@ class MainActivity : ComponentActivity() {
      * ring's address and name masked; nothing leaves the phone unless the user pastes it.
      */
     private fun copyConnectionDetails() {
-        val text = ringViewModel.uiState.value.details.copyText
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpenCircuit connection details", text))
+        // The Storage row needs a count even when the card is collapsed: the view model takes one
+        // (waiting a few seconds at most) and the text is put on the clipboard once it is ready.
+        lifecycleScope.launch {
+            // Null: an earlier tap's copy is still counting and will put its text on the clipboard.
+            val text = ringViewModel.copyDetailsText() ?: return@launch
+            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpenCircuit connection details", text))
+        }
     }
 
     /**
      * Health Connect's own permission screen for the WRITE permissions the app asks for (the
      * twelve, less skin temperature on a phone without it), at the user's tap only (never at
-     * launch). If Health Connect cannot show it, the card stays as it is.
+     * launch), and only while "Send to Health Connect" is ON (the card is not drawn while it is OFF;
+     * asked here anyway). If Health Connect cannot show it, the card stays as it is.
      */
     private fun askForHealthConnect() {
+        if (!container.healthSwitch.isOn()) return
         try {
             healthPermissionRequest.launch(container.healthAccess.requested().map(HealthPermission::permission).toSet())
         } catch (_: ActivityNotFoundException) {
@@ -225,9 +329,10 @@ class MainActivity : ComponentActivity() {
     /**
      * Health Connect's own permission page for this app, at the user's tap only. What changed there
      * is read back when the screen resumes. If nothing on the phone takes the link, the card stays
-     * as it is.
+     * as it is. Only while "Send to Health Connect" is ON, like the permission screen.
      */
     private fun openHealthConnectSettings() {
+        if (!container.healthSwitch.isOn()) return
         try {
             startActivity(HealthSettingsLink.intent(packageName))
         } catch (_: ActivityNotFoundException) {

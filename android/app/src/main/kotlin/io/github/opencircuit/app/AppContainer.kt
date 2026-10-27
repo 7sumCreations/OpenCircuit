@@ -16,8 +16,13 @@ import io.github.opencircuit.app.data.RingAddress
 import io.github.opencircuit.app.data.RememberedRingStore
 import io.github.opencircuit.app.data.SharedPreferencesKeyValues
 import io.github.opencircuit.app.details.DetailsSources
+import io.github.opencircuit.app.details.StorageSource
+import io.github.opencircuit.app.details.storeFileBytes
 import io.github.opencircuit.app.health.HealthAccess
 import io.github.opencircuit.app.health.HealthFlush
+import io.github.opencircuit.app.health.HealthSwitch
+import io.github.opencircuit.app.health.HealthUpgradeNotice
+import io.github.opencircuit.app.health.SwitchedHealthConnect
 import io.github.opencircuit.app.health.StoreHealthAccessMemory
 import io.github.opencircuit.app.health.StoreHealthActivity
 import io.github.opencircuit.app.health.StoreHealthFailures
@@ -33,13 +38,17 @@ import io.github.opencircuit.health.WriteGeneration
 import io.github.opencircuit.app.session.RingSessionController
 import io.github.opencircuit.app.session.RingSessions
 import io.github.opencircuit.app.sync.SessionHistory
+import io.github.opencircuit.app.today.TodayRepository
+import io.github.opencircuit.app.today.TodaySource
 import io.github.opencircuit.app.sync.StoreHistory
+import io.github.opencircuit.app.sync.SyncLifecycle
 import io.github.opencircuit.app.sync.SyncTriggerSources
 import io.github.opencircuit.app.sync.learningNights
 import io.github.opencircuit.ble.RememberedRing
 import io.github.opencircuit.ble.RingLink
 import io.github.opencircuit.ble.RingScanner
 import io.github.opencircuit.ble.ScanDiagnostics
+import io.github.opencircuit.store.STORE_DATABASE_NAME
 import io.github.opencircuit.store.StoreDatabase
 import io.github.opencircuit.store.StoreFactory
 import io.github.opencircuit.store.open
@@ -49,6 +58,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Instant
 import java.time.ZoneId
 
@@ -72,8 +82,8 @@ fun interface RingLinkFactory {
  */
 class AppContainer(context: Context) {
 
-    /** The phone's clock. */
-    val clock: Clock = Clock { System.currentTimeMillis() }
+    /** The phone's clock: the system clock (the debug build lets an instrumented test set a time). */
+    val clock: Clock = VariantLinks.wallClock
 
     /** Milliseconds since boot, counting sleep; never jumps when the user changes the clock. */
     val monotonicMillis: () -> Long = { SystemClock.elapsedRealtime() }
@@ -88,6 +98,9 @@ class AppContainer(context: Context) {
      */
     private val database: Deferred<StoreDatabase> =
         appScope.async(start = CoroutineStart.LAZY) { StoreFactory.open(context.applicationContext) }
+
+    /** What the Today screen reads, over the app's one database (so every writer's changes reach it). */
+    val todaySource: TodaySource = TodayRepository({ database.await() })
 
     /**
      * Links to a ring over the phone's Bluetooth (`:ble`'s Android factory). In debug builds the
@@ -112,11 +125,35 @@ class AppContainer(context: Context) {
     /** The phone's wall clock as an instant. */
     private val wallNow: () -> Instant = { Instant.ofEpochMilli(clock.nowMillis()) }
 
-    /** Health Connect on this phone (the platform's, Android 14 and later); the one client of the app. */
+    /**
+     * Settings' "Send to Health Connect" switch, OFF unless the user turned it on. Every Health
+     * Connect call goes through [switchedHealthConnect], which asks it before each call; the flush
+     * and the access reader also ask it before they start. Turning it ON reads Health Connect's
+     * access again (the card then shows what is already granted); turning it OFF forgets what was
+     * read, so a later ON never shows an old answer.
+     */
+    val healthSwitch: HealthSwitch = HealthSwitch(appPrefs, log, onChanged = { on ->
+        // Using the switch, either way, is the user having seen the change: Today's notice goes.
+        healthNotice.dismiss()
+        if (on) healthAccess.refresh() else healthAccess.forget()
+    })
+
+    /**
+     * Health Connect on this phone (the platform's, Android 14 and later); the one client of the
+     * app, reached only through [switchedHealthConnect]. Building it calls nothing: its client is
+     * made on first use. (Public for the instrumented tests, which grant and read back through it;
+     * no app code calls it directly.)
+     */
     val healthConnect: JetpackHealthConnect = JetpackHealthConnect(context)
+
+    /** The one door to Health Connect: each call refused while the switch is OFF, a running write's next call too. */
+    private val switchedHealthConnect = SwitchedHealthConnect(healthConnect, healthSwitch::isOn)
 
     /** The Health Connect write-failure map in the store, shared by every write and the card. */
     private val healthFailures = StoreHealthFailures({ database.await() }, wallNow, log)
+
+    /** What the access reader keeps in the store: the "permission screen shown" flag and the failure map. */
+    private val healthAccessMemory = StoreHealthAccessMemory({ database.await() }, wallNow, healthFailures)
 
     /**
      * Writes what the store holds and Health Connect lacks. The ring's model comes from the current
@@ -125,7 +162,7 @@ class AppContainer(context: Context) {
      * above any version an earlier install left in Health Connect.
      */
     private val healthWriter = HealthWriter(
-        port = healthConnect,
+        port = switchedHealthConnect,
         store = StoreHealthSamples { database.await() },
         generation = WriteGeneration(StoreWriteGenerations({ database.await() }, wallNow)) { clock.nowMillis() },
         failureStore = healthFailures,
@@ -138,8 +175,9 @@ class AppContainer(context: Context) {
     )
 
     /**
-     * The store's launch repairs (the 30-day prune, the purges, the night move, the backfill, the
-     * heal, the cursor repair), once per process, off the main thread, after the store opened.
+     * The store's launch repairs (the purges, the night move, the backfill, the heal, the cursor
+     * repair), once per process, off the main thread, after the store opened. None deletes a reading
+     * for its age.
      */
     private val launchRepairs = LaunchHousekeeping({ database.await() }, wallNow, ZoneId::systemDefault, log).start(appScope)
 
@@ -149,14 +187,31 @@ class AppContainer(context: Context) {
      * write waits for the launch repairs: the night move re-keys the nights a write keeps its marks
      * under.
      */
-    val healthFlush: HealthFlush = HealthFlush({ launchRepairs.join(); healthWriter.flush() }, appScope, log)
+    val healthFlush: HealthFlush = HealthFlush({ launchRepairs.join(); healthWriter.flush() }, appScope, log, enabled = healthSwitch::isOn)
 
-    /** Whether Health Connect is there and which WRITE permissions are granted; read now, on each resume and after the permission screen. */
+    /**
+     * Whether Health Connect is there and which WRITE permissions are granted; read now, on each
+     * resume, after the permission screen and when the switch turns ON — never while it is OFF.
+     */
     val healthAccess: HealthAccess =
-        HealthAccess(healthConnect, StoreHealthAccessMemory({ database.await() }, wallNow, healthFailures), appScope, log).also { it.refresh() }
+        HealthAccess(switchedHealthConnect, healthAccessMemory, appScope, log, enabled = healthSwitch::isOn)
+            .also { it.refresh() }
+
+    /**
+     * Today's one-time "Health Connect export is now off" notice, for an install that used Health
+     * Connect before the switch existed: told by the store's "permission screen shown" flag (a store
+     * read, never a Health Connect call).
+     */
+    val healthNotice: HealthUpgradeNotice = HealthUpgradeNotice(appPrefs, usedBefore = { healthAccessMemory.asked() }, appScope, log)
 
     /** Android's companion-device manager: the pairing sheet before the first bond, and forgetting. */
     val companionPairing: CompanionPairing = CompanionPairing(AndroidCompanionPort(context), log)
+
+    /** The app's activity is started (on screen); set by the activity, kept through a rotation. */
+    val appInForeground: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    /** Today is on screen and resumed; set by the Today screen. Live heart rate after a sync runs only then. */
+    val todayVisible: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /**
      * The sessions with the remembered ring: one link per ring, kept for the process (the Android
@@ -168,7 +223,7 @@ class AppContainer(context: Context) {
         rings = rememberedRings,
         companion = companionPairing,
         scope = appScope,
-        newSession = { link, scope -> RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link)) },
+        newSession = { link, scope -> RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible) },
         log = log,
     )
 
@@ -186,9 +241,17 @@ class AppContainer(context: Context) {
     /** Hands each Scan & connect the one scanner. */
     val ringScannerFactory: RingScannerFactory = RingScannerFactory { ringScanner }
 
-    /** What Connection details reads beyond the session: the pairing sheet's outcome, the scanner's last match. */
+    /**
+     * What Connection details reads beyond the session: the pairing sheet's outcome, the scanner's
+     * last match, and the store's size and counts (the Storage line) over the app's one database.
+     */
     val detailsSources: DetailsSources by lazy {
-        DetailsSources(pairingOutcome = companionPairing.lastOutcome, scanMatch = (ringScanner as? ScanDiagnostics)?.lastMatch)
+        val databaseFile = context.applicationContext.getDatabasePath(STORE_DATABASE_NAME)
+        DetailsSources(
+            pairingOutcome = companionPairing.lastOutcome,
+            scanMatch = (ringScanner as? ScanDiagnostics)?.lastMatch,
+            storage = StorageSource({ database.await() }, fileBytes = { storeFileBytes(databaseFile) }, log = log).outcomes(),
+        )
     }
 
     /** The Ring screen's title; debug builds say when the ring is the demo. */
@@ -207,7 +270,10 @@ class AppContainer(context: Context) {
                 zone = { ZoneId.systemDefault() },
             ),
             wallClock = { Instant.ofEpochMilli(clock.nowMillis()) },
-            disconnectAfterSync = { appPrefs.disconnectAfterSync },
+            // The switch acts only once the user has left the app; while it is in front the link stays up.
+            disconnectAfterSync = { SyncLifecycle.disconnectAfterSync(appPrefs.disconnectAfterSync, appInForeground.value) },
+            // The switch itself: a night catch-up it made owed still connects once the app is opened.
+            disconnectSwitch = { appPrefs.disconnectAfterSync },
             // The link-up sync, the cadence while the link is held and the catch-up after the night.
             triggers = SyncTriggerSources(
                 zone = { ZoneId.systemDefault() },

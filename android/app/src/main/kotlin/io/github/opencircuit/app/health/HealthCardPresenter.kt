@@ -64,6 +64,8 @@ class HealthAccess(
     private val memory: HealthAccessMemory,
     private val scope: CoroutineScope,
     private val log: (String) -> Unit,
+    /** Settings' "Send to Health Connect" switch ([HealthSwitch.isOn]); while it is false Health Connect is not read. */
+    private val enabled: () -> Boolean,
 ) {
     private val stateFlow = MutableStateFlow(HealthAccessState())
 
@@ -82,6 +84,11 @@ class HealthAccess(
     /** Reads the state again; returns at once. */
     fun refresh(): Job = scope.launch { read() }
 
+    /** Forgets what was read (the switch went OFF): a later ON starts from "not read yet", never from an old answer. */
+    fun forget() {
+        stateFlow.value = HealthAccessState()
+    }
+
     /** The permission screen answered: remembers that it was shown, then reads the grants again. Returns at once. */
     fun permissionScreenAnswered(): Job = scope.launch {
         try {
@@ -94,16 +101,20 @@ class HealthAccess(
         read()
     }
 
+    // Every read — at launch, on resume, after the permission screen — asks the switch first: OFF reads nothing.
     private suspend fun read() = reading.withLock {
+        if (!enabled()) return@withLock
         try {
             val available = port.sdkStatus() == HealthSdkStatus.AVAILABLE
-            stateFlow.value = HealthAccessState(
+            val read = HealthAccessState(
                 available = available,
                 granted = if (available) port.grantedWrites() else emptySet(),
                 skinTemperatureSupported = if (available) port.featureAvailable(HealthFeature.SKIN_TEMPERATURE) else null,
                 asked = memory.asked(),
                 failures = memory.failures(),
             )
+            // Turned OFF while this read ran: its answer is not published (OFF forgot what was read).
+            if (enabled()) stateFlow.value = read
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -176,11 +187,18 @@ object HealthCardPresenter {
         return connected(input, access, share)
     }
 
-    /** Health Connect is not on this phone at all: there is nothing to connect to, and the card says so. */
+    /**
+     * Health Connect cannot be used by this profile (a private space or work profile without its
+     * own Health Connect, or none installed): there is nothing to press, so the card shows no
+     * button and says why.
+     */
     private fun notAvailable(): HealthCardUi = HealthCardUi(
-        headline = "Health Connect is not available",
-        body = "Install or enable Health Connect in system settings, then come back.",
-        button = CONNECT,
+        headline = "Health Connect isn't available here",
+        body = "Android says Health Connect can't be used by this profile. This happens when OpenCircuit is " +
+            "installed in a private space or another profile without its own Health Connect. Install " +
+            "OpenCircuit in your main profile, or check that Health Connect is installed and enabled for " +
+            "this profile in Settings → Apps. Your readings stay safe in this app either way.",
+        button = null,
         action = null,
         buttonEnabled = false,
     )

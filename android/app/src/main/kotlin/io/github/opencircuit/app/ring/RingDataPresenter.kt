@@ -46,7 +46,7 @@ data class RingDataUi(
     val storedRange: String? = null,
     /** How many nights are stored; null when nothing is stored. */
     val nights: String? = null,
-    /** "23:41 → 07:02 · 7 h 21 m": the latest stored night; null when none is. */
+    /** "Asleep 7 h 21 m · est. 23:41 → 07:02": the latest stored night; null when none is. */
     val lastNight: String? = null,
     /** What the last sync left for later: held-back records and the channel that held them, nights waiting. */
     val notices: List<String> = emptyList(),
@@ -81,6 +81,10 @@ const val SYNC_NOW = "Sync now"
 /** Steps and skin temperature are not in the ring's history (PROTOCOL.md §5.4). */
 const val STEPS_HELP = "Steps and skin temperature are only recorded while the ring is connected."
 
+/** The switch on: the link stays up while the app is in front (live heart rate on Today) and closes once the user leaves. */
+const val DISCONNECT_WHEN_LEFT_HELP =
+    "The ring stays connected while the app is open and disconnects once you leave it. Steps and skin temperature are only recorded while it is connected."
+
 /**
  * Builds the Ring data card from a [RingDataInput]: the running sync, the sync log, what is stored,
  * the ring's firmware, the switch, the time and the zone; pure, so every state is tested on the JVM.
@@ -88,15 +92,23 @@ const val STEPS_HELP = "Steps and skin temperature are only recorded while the r
 object RingDataPresenter {
 
     /**
-     * The card from [input]. While a sync runs: its progress and the keep-the-app-open help. Else,
-     * from the sync log's newest entry (so the same after a relaunch): when, the result, what went
-     * wrong, what was left for later (held-back records and the channel that held them, nights
-     * waiting); what is stored; and the overdue warning, measured from the least-drained channel
-     * (PORTING.md D-273). Sync now is enabled with a ring and no live measure.
+     * The card from [input]. What is stored (range, nights, last night) and the overdue warning,
+     * measured from the least-drained channel (PORTING.md D-273), always show — a running sync
+     * never hides them. While a sync runs: its progress and the keep-the-app-open help beside them.
+     * Else, from the sync log's newest entry (so the same after a relaunch): when, the result, what
+     * went wrong, what was left for later (held-back records and the channel that held them, nights
+     * waiting). Sync now is enabled with a ring and no live measure.
      */
     fun present(input: RingDataInput): RingDataUi {
         val sync = input.sync
         val disconnectAfterSync = input.disconnectAfterSync
+        val warning = overdueWarning(input.liveFirmware, input.log, input.now, syncing = sync?.syncing == true)
+        val stored = input.stored
+        val storedRange = stored?.let { range(it.oldest, it.newest, input.zone) }
+        val nights = stored?.let { count(it.nights) }
+        val lastNight = stored?.lastNight?.let { lastNight(it, input.zone) }
+        val overdueText = warning?.text
+        val overdue = warning
         if (sync?.syncing == true) {
             return RingDataUi(
                 headline = SYNCING,
@@ -107,12 +119,15 @@ object RingDataPresenter {
                 disconnectAfterSync = disconnectAfterSync,
                 help = if (disconnectAfterSync) KEEP_OPEN_THEN_DISCONNECT else KEEP_OPEN,
                 progress = sync.channels.map(::progressLine),
+                storedRange = storedRange,
+                nights = nights,
+                lastNight = lastNight,
+                overdue = overdueText,
+                overdueLevel = overdue?.level,
             )
         }
         val last = input.log.lastOrNull()
         val outcome = last?.let { entry -> SyncOutcome.entries.firstOrNull { it.name == entry.outcome } }
-        val overdue = SyncMeasurement.overdue(SyncLogEntries.generation(input.liveFirmware, input.log), SyncLogEntries.oldestOnRing(input.log), input.now)
-        val stored = input.stored
         return RingDataUi(
             headline = when {
                 last == null -> NOT_SYNCED
@@ -126,12 +141,32 @@ object RingDataPresenter {
             syncEnabled = sync != null && !input.measuring,
             syncBlockedBy = if (sync != null && input.measuring) STOP_MEASURING_TO_SYNC else null,
             disconnectAfterSync = disconnectAfterSync,
-            storedRange = stored?.let { range(it.oldest, it.newest, input.zone) },
-            nights = stored?.let { count(it.nights) },
-            lastNight = stored?.lastNight?.let { lastNight(it, input.zone) },
-            overdue = overdue?.let { "Your ring keeps about ${it.keepsDays} days of data. Sync ${if (it.level == SyncMeasurement.OverdueLevel.RED) "now" else "soon"} so nothing is lost." },
+            help = if (disconnectAfterSync) DISCONNECT_WHEN_LEFT_HELP else STEPS_HELP,
+            storedRange = storedRange,
+            nights = nights,
+            lastNight = lastNight,
+            overdue = overdueText,
             overdueLevel = overdue?.level,
         )
+    }
+
+    /** The overdue-sync warning's words and how urgent it is. */
+    data class OverdueWarning(val text: String, val level: SyncMeasurement.OverdueLevel)
+
+    /**
+     * The overdue-sync warning from the sync log ([SyncMeasurement.overdue], measured from the
+     * least-drained channel), or null when the ring is not overdue or was never synced. The one
+     * place its words are made: the Ring data card and Today both show it. While a sync runs it
+     * does not ask for the sync already running; it says to let that one finish.
+     */
+    fun overdueWarning(liveFirmware: String?, log: List<SyncLogEntry>, now: Instant, syncing: Boolean): OverdueWarning? {
+        val overdue = SyncMeasurement.overdue(SyncLogEntries.generation(liveFirmware, log), SyncLogEntries.oldestOnRing(log), now) ?: return null
+        val ask = when {
+            syncing -> "Keep the app open until this sync finishes"
+            overdue.level == SyncMeasurement.OverdueLevel.RED -> "Sync now"
+            else -> "Sync soon"
+        }
+        return OverdueWarning("Your ring keeps about ${overdue.keepsDays} days of data. $ask so nothing is lost.", overdue.level)
     }
 
     /** "4,312 records · complete", "Up to date", "12 records · partial — data kept, will retry" or "No data received". */
@@ -193,10 +228,14 @@ object RingDataPresenter {
         return if (from.year == to.year) "${DAY.format(from)} – ${DAY.format(to)}" else "${DAY_YEAR.format(from)} – ${DAY_YEAR.format(to)}"
     }
 
-    /** "23:41 → 07:02 · 7 h 21 m": asleep and awake in [zone], and the time asleep. */
+    /**
+     * "Asleep 7 h 21 m · est. 23:41 → 07:02": the time ASLEEP (stages, not the window), then the
+     * ESTIMATED sleep window — onset and final wake in [zone] as staging judged them. Both are named
+     * for what they are, so the card never claims more than the estimate.
+     */
     private fun lastNight(night: StoredLastNight, zone: ZoneId): String {
         val asleep = night.asleepMinutes.coerceAtLeast(0)
-        return "${TIME.format(night.onset.atZone(zone))} → ${TIME.format(night.wake.atZone(zone))} · ${asleep / 60} h ${asleep % 60} m"
+        return "Asleep ${asleep / 60} h ${asleep % 60} m · est. ${TIME.format(night.onset.atZone(zone))} → ${TIME.format(night.wake.atZone(zone))}"
     }
 
     private fun records(n: Int): String = "${count(n)} ${if (n == 1) "record" else "records"}"
@@ -260,5 +299,5 @@ object RingDataPresenter {
     private const val NOT_SYNCED = "Not synced yet"
     private const val SYNCING = "Syncing…"
     private const val KEEP_OPEN = "Keep the app open until the sync finishes."
-    private const val KEEP_OPEN_THEN_DISCONNECT = "Keep the app open until the sync finishes. It disconnects when your data is saved."
+    private const val KEEP_OPEN_THEN_DISCONNECT = "Keep the app open until the sync finishes. The ring disconnects once you leave the app."
 }

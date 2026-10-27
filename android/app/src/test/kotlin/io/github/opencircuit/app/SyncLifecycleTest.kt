@@ -40,4 +40,19 @@ class SyncLifecycleTest {
         assertEquals(true, SyncLifecycle.keepScreenOn(syncing = true))
         assertEquals(false, SyncLifecycle.keepScreenOn(syncing = false))
     }
+
+    @Test
+    fun disconnectAfterSyncingActsOnlyOnceTheAppIsNotInFront() {
+        assertEquals(true, SyncLifecycle.disconnectAfterSync(switchOn = true, inForeground = false))
+        assertEquals(false, SyncLifecycle.disconnectAfterSync(switchOn = true, inForeground = true), "in front the link stays up for live heart rate")
+        assertEquals(false, SyncLifecycle.disconnectAfterSync(switchOn = false, inForeground = false))
+        assertEquals(false, SyncLifecycle.disconnectAfterSync(switchOn = false, inForeground = true))
+    }
+
+    @Test
+    fun leavingTheAppClosesTheLinkOnlyWithTheSwitchOnAndNotForARotation() {
+        assertEquals(true, SyncLifecycle.closesOnLeaving(switchOn = true, changingConfigurations = false))
+        assertEquals(false, SyncLifecycle.closesOnLeaving(switchOn = false, changingConfigurations = false), "switch off: the link is held")
+        assertEquals(false, SyncLifecycle.closesOnLeaving(switchOn = true, changingConfigurations = true), "a rotation is not leaving")
+    }
 }

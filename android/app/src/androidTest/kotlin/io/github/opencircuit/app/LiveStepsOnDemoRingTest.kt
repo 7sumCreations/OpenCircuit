@@ -1,6 +1,5 @@
 package io.github.opencircuit.app
 
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,17 +37,23 @@ class LiveStepsOnDemoRingTest {
 
     @get:Rule(order = 0)
     val connectedDemoRing = object : ExternalResource() {
+        private var noticeDismissed = false
+
         override fun before() {
-            for (p in listOf(HealthPermission.STEPS, HealthPermission.DISTANCE)) {
-                val out = InstrumentationRegistry.getInstrumentation().uiAutomation
-                    .executeShellCommand("pm grant ${app.packageName} ${p.permission}")
-                // Read the command's output to its end: closing at once returns before the grant is made.
-                ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes() }
-            }
+            noticeDismissed = app.container.appPrefs.healthUpgradeNoticeDismissed
+            runBlocking { grantHealthWrites(app.container.healthConnect, app.packageName, listOf(HealthPermission.STEPS, HealthPermission.DISTANCE)) }
             InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.ringSessions.stopReconnecting() }
             check(app.container.appPrefs.setOnboardingCompleted()) { "could not record that onboarding was done" }
             check(app.container.rememberedRings.save(DemoRingLink.RING)) { "could not remember the demo ring" }
             check(app.container.appPrefs.setDisconnectAfterSync(false)) { "could not turn the switch off" }
+            // Writing to Health Connect is OFF until the user turns it on (Settings); this test is about the writing.
+            check(app.container.healthSwitch.set(true)) { "could not turn Send to Health Connect on" }
+        }
+
+        override fun after() {
+            // Back to the default for the tests that follow in this process; using the switch dismissed the notice, so that goes back too.
+            app.container.healthSwitch.set(false)
+            restoreNoticeFlag(app, noticeDismissed)
         }
     }
 

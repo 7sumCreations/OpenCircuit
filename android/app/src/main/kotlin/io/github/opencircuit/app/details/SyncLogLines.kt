@@ -23,7 +23,12 @@ internal object SyncLogLines {
     fun continuity(log: List<SyncLogEntry>): String {
         val last = log.lastOrNull() ?: return NO_SYNC
         val gaps = last.channels.mapNotNull { c ->
-            c.continuity?.takeIf { it.kind == ContinuityKind.GAP }?.let { "${span(it.gapSeconds ?: 0)} missing (${c.label} channel)" }
+            c.continuity?.takeIf { it.kind == ContinuityKind.GAP }?.let {
+                val seconds = it.gapSeconds ?: 0
+                // One 150 s epoch (within the continuity tolerance) is a single record the ring did not send.
+                if (seconds in ONE_EPOCH_RANGE) "1 record (${span(EPOCH_SECONDS)}) not sent by the ring (${c.label} channel)"
+                else "${span(seconds)} missing (${c.label} channel)"
+            }
         }
         val kinds = last.channels.mapNotNull { it.continuity?.kind }
         return when {
@@ -121,10 +126,19 @@ internal object SyncLogLines {
         ContinuityKind.NO_RECORDS -> "no records"
     }
 
-    /** "2 h 3 min", "45 min", "0 min". */
+    /**
+     * "2 h 3 min", "45 min", "2.5 min", "0 min". Rounded to the nearest tenth of a minute (never
+     * floored, so 150 s is not read as "2 min"); a whole number drops the ".0"; an hour or more
+     * is rounded to the nearest whole minute.
+     */
     private fun span(seconds: Long): String {
-        val minutes = seconds.coerceAtLeast(0) / 60
-        return if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
+        val tenths = (seconds.coerceAtLeast(0) * 10 + 30) / 60
+        val minutes = (tenths + 5) / 10
+        return when {
+            minutes >= 60 -> "${minutes / 60} h ${minutes % 60} min"
+            tenths % 10 == 0L -> "${tenths / 10} min"
+            else -> "${tenths / 10}.${tenths % 10} min"
+        }
     }
 
     /** "6.1 s" below a minute, "1 min 5 s" above. */
@@ -132,6 +146,10 @@ internal object SyncLogLines {
         if (ms < 60_000) "${ms / 1_000}.${(ms % 1_000) / 100} s" else "${ms / 60_000} min ${(ms % 60_000) / 1_000} s"
 
     private fun dateOf(counter: Long): Instant = Instant.ofEpochSecond(Command.SYNC_EPOCH + counter)
+
+    /** The sleep channel's record spacing, and the gap band (the continuity tolerance, ±60 s) that counts as one missing record. */
+    private const val EPOCH_SECONDS = 150L
+    private val ONE_EPOCH_RANGE = (EPOCH_SECONDS - 60)..(EPOCH_SECONDS + 60)
 
     private const val NO_SYNC = "no sync yet"
     private const val NOT_AVAILABLE = "not available"

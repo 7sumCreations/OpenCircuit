@@ -1,17 +1,23 @@
 package io.github.opencircuit.store
 
+import androidx.room3.withReadTransaction
 import androidx.room3.withWriteTransaction
 import io.github.opencircuit.ringkit.Command
 import io.github.opencircuit.ringkit.CumulativeMetricAccumulator
 import io.github.opencircuit.ringkit.CumulativeMetricState
+import io.github.opencircuit.ringkit.DateInterval
+import io.github.opencircuit.ringkit.HRSample
 import io.github.opencircuit.ringkit.LiveHR
 import io.github.opencircuit.ringkit.MetricKind
 import io.github.opencircuit.ringkit.QuantitySample
 import io.github.opencircuit.ringkit.SleepEdit
 import io.github.opencircuit.ringkit.SleepSegment
+import io.github.opencircuit.ringkit.StepWindow
 import io.github.opencircuit.ringkit.SyncCursor
 import io.github.opencircuit.ringkit.isCumulativeCounter
+import kotlinx.coroutines.flow.Flow
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 // The store's ingest path: ring samples and the per-metric sync cursor, committed together.
@@ -21,9 +27,9 @@ import java.time.ZoneId
 // and `cumulativeState` (:3136); the other sample reads (`latestSample(kind:before:)` :813,
 // `earliestSample` :831 / :842, `recentSamples` :1184); daily steps and step samples
 // (`addDailySteps` :3058, `todaySteps` :3073, `stepSamples` :3100, `latestDaily` :3105,
-// `recentDailies` :3114, `dailies` :3119); daytime temperatures (:1073, :1079); retention and
-// repairs (`sampleRetentionDays` :1051, `pruneExpiredSamples` :1058, `purgeImplausibleHeartRate`
-// :1090, `purgeImplausibleTimestamps` :1110, `repairFutureSyncCursors` :1144), with the purges'
+// `recentDailies` :3114, `dailies` :3119); daytime temperatures (:1073, :1079); the repairs
+// (`purgeImplausibleHeartRate` :1090, `purgeImplausibleTimestamps` :1110,
+// `repairFutureSyncCursors` :1144), with the purges'
 // one-time latches from ios/OpenCircuit/App.swift (:624, :638); the period log
 // (ios/OpenCircuit/CycleStore.swift :73-156), the headache log and the frozen headache-risk rows
 // (ios/OpenCircuit/Store/HeadacheStore.swift :195-315, :332-406), without their health-write calls
@@ -43,6 +49,9 @@ import java.time.ZoneId
 //   A NaN or infinite value of any other kind is dropped too (a NaN cannot be stored here).
 // - Step totals are `Long` (Swift's `Int` is 64-bit) and an overflowing total fails the write, as
 //   Swift's `+=` traps; a failed day lookup fails the write (upstream's `try?` inserts a new row).
+// - Nothing ages out: upstream deletes raw samples, step deltas and daytime readings older than 30
+//   days (`sampleRetentionDays` :1051, `pruneExpiredSamples` :1058-1070); this store keeps every
+//   reading for good (recorded in PORTING.md).
 // - The two one-time purges keep their latch in this database and write it in the purge's own
 //   transaction; upstream sets a UserDefaults flag after the purge has saved.
 // - The period and headache logs share one implementation of upstream's save rules
@@ -447,6 +456,15 @@ class LocalStore internal constructor(
         if (pulled.isNotEmpty()) sampleDao.upsertCursors(pulled)
     }
 
+    /**
+     * Announces changes to the stored readings: one emission when collected, then one after every
+     * committed write to a table in [READING_TABLES], from any writer over this database (Room's
+     * table triggers, so a new writer is covered without being wired here). Each emission names the
+     * tables that changed. Writers over a SECOND database opened on the same file are not seen —
+     * the app keeps one database per process. Bookkeeping rows (`store_kv`, cursors) never emit.
+     */
+    fun changes(): Flow<Set<String>> = db.invalidationTracker.createFlow(*READING_TABLES.toTypedArray(), emitInitialState = true)
+
     /** Stored samples of [kind] with `from <= start < to`, oldest first. */
     suspend fun samples(kind: MetricKind, from: Instant, to: Instant): List<QuantitySample> =
         sampleDao.samples(kind.rawValue, from, to).mapNotNull { it.toSample() }
@@ -496,6 +514,27 @@ class LocalStore internal constructor(
     suspend fun stepSamples(from: Instant, to: Instant): List<StepSample> = dailyDao.stepSamples(from, to).map { it.toStepSample() }
 
     /**
+     * Local [day]'s activity inputs in [zone] ([DayActivityInputs]): the one reader the Health
+     * Connect energy writer and Today's Calories card and goal rings share, so the two can never
+     * price a day differently. Every bound is a range read on its table's time index, all in one
+     * read transaction, so a sync committing meanwhile is seen whole or not at all.
+     */
+    suspend fun dayActivityInputs(day: LocalDate, zone: ZoneId): DayActivityInputs = db.withReadTransaction {
+        val dayStart = day.atStartOfDay(zone).toInstant()
+        val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant()
+        val nights = SleepStore(db).sleepSummaries(day.minusDays(2).atStartOfDay(zone).toInstant(), day.plusDays(2).atStartOfDay(zone).toInstant())
+        DayActivityInputs(
+            day = day,
+            heartRate = samples(MetricKind.HEART_RATE, dayStart, dayEnd).map { HRSample(it.value.toInt(), it.start, it.end) },
+            steps = dailyDao.dailyOn(dayStart)?.steps,
+            stepWindows = stepSamples(dayStart.minusSeconds(DayActivityInputs.STEP_WINDOW_LOOKBACK_SECONDS), dayEnd)
+                .map { StepWindow(it.start, it.end, it.delta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) },
+            sleepWindow = nights.filter { it.inBedEnd.isAfter(it.inBedStart) && !it.inBedEnd.isBefore(dayStart) && it.inBedEnd.isBefore(dayEnd) }
+                .maxByOrNull { it.inBedEnd }?.let { DateInterval(it.inBedStart, it.inBedEnd) },
+        )
+    }
+
+    /**
      * The step deltas not yet written to Health Connect, every day, oldest first (ties in row order),
      * each with its row id (upstream `pendingStepSamples`, LocalStore.swift:3083-3088). Moves
      * nothing: call [markStepSamplesWritten] with the rows Health Connect accepted.
@@ -533,32 +572,6 @@ class LocalStore internal constructor(
     suspend fun recordDaytimeTemperature(celsius: Double, at: Instant) {
         require(celsius.isFinite()) { "daytime temperature $celsius is not a finite number" }
         dailyDao.insertDaytimeTemp(StoredDaytimeTempEntity(time = at, celsius = celsius))
-    }
-
-    /**
-     * Deletes raw samples, step deltas and daytime readings older than [olderThanDays] calendar
-     * days before [now] in [zone] (`time < cutoff`; a row exactly at the cutoff is kept), in one
-     * transaction. Day totals and cursors are never pruned. Meant for once a launch, not per write.
-     *
-     * Nothing Health Connect has not received is pruned (PORTING D-300): a reading above zero of a
-     * [HEALTH_MIRRORED_KINDS] kind is deleted only at or before its kind's mark (with no mark, none
-     * is), and a step delta only once marked written; they age out once written. A zero reading,
-     * which is never written, and the daytime readings, which are not written to Health Connect,
-     * age out as before.
-     */
-    suspend fun pruneExpiredSamples(now: Instant, zone: ZoneId, olderThanDays: Long = SAMPLE_RETENTION_DAYS) {
-        // Calendar days in the zone, as Foundation's `date(byAdding: .day, value: -days, to:)`.
-        val cutoff = now.atZone(zone).minusDays(olderThanDays).toInstant()
-        db.withWriteTransaction {
-            sampleDao.deleteSamplesBefore(cutoff, HEALTH_MIRRORED_KINDS.map { it.rawValue })
-            val marks = healthMarks()
-            for (kind in HEALTH_MIRRORED_KINDS) {
-                val mark = marks.last(kind) ?: continue
-                sampleDao.deleteWrittenSamplesBefore(kind.rawValue, cutoff, mark)
-            }
-            dailyDao.deleteDaytimeTempsBefore(cutoff)
-            dailyDao.deleteWrittenStepSamplesBefore(cutoff)
-        }
     }
 
     /**
@@ -786,9 +799,6 @@ class LocalStore internal constructor(
     }
 
     companion object {
-        /** Days of raw samples, step deltas and daytime readings kept on the phone (upstream `sampleRetentionDays`). */
-        const val SAMPLE_RETENTION_DAYS = 30L
-
         /**
          * The kinds written to Health Connect straight from the stored samples (upstream
          * `healthMirroredKinds`). Steps, active energy and sleep take their own paths.
@@ -798,6 +808,10 @@ class LocalStore internal constructor(
 
         /** The kinds [insertLiveSamples] takes: what the app measures live and keeps (upstream persists these three). */
         val LIVE_KINDS: Set<MetricKind> = setOf(MetricKind.HEART_RATE, MetricKind.SPO2, MetricKind.TEMPERATURE)
+
+        /** The tables of ring readings [changes] watches: samples, daily steps and their deltas, daytime temperatures, nights, naps. */
+        val READING_TABLES: List<String> =
+            listOf("stored_sample", "stored_daily", "stored_step_sample", "stored_daytime_temp", "stored_sleep_summary", "stored_nap")
 
         /** Row ids bound in one statement: well under SQLite's 999 host parameters. */
         private const val MAX_IDS_PER_STATEMENT = 500

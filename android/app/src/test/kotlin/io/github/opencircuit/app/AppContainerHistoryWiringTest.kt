@@ -19,10 +19,13 @@ class AppContainerHistoryWiringTest {
     fun everySessionIsBuiltWithTheHistoryOverTheAppsOneDatabase() {
         val sessionBuilds = Regex("""RingSessionController\(""").findAll(source).count()
         assertEquals(1, sessionBuilds, "one place builds sessions")
-        assertTrue("RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link))" in source)
+        assertTrue("RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible)" in source)
         assertEquals(1, Regex("""StoreFactory\.open\(context\.applicationContext\)""").findAll(source).count(), "one database")
         assertTrue("database = { database.await() }" in source)
-        assertTrue("disconnectAfterSync = { appPrefs.disconnectAfterSync }" in source)
+        // The switch acts only once the app is not in front (the rule is SyncLifecycle's, tested on its own).
+        assertTrue("disconnectAfterSync = { SyncLifecycle.disconnectAfterSync(appPrefs.disconnectAfterSync, appInForeground.value) }" in source)
+        // The night catch-up follows the switch itself, in front or not.
+        assertTrue("disconnectSwitch = { appPrefs.disconnectAfterSync }" in source)
     }
 
     @Test
@@ -30,8 +33,9 @@ class AppContainerHistoryWiringTest {
         // The hook only requests; the write runs on the process scope, never the session's, so a pause or a
         // session's end cannot cut it.
         assertEquals(1, Regex("""afterCommit = \{ healthFlush\.request\(\) \}""").findAll(source).count())
-        // Every write waits for the launch repairs (they move night keys the write's marks are kept under).
-        assertEquals(1, Regex("""HealthFlush\(\{ launchRepairs\.join\(\); healthWriter\.flush\(\) \}, appScope, log\)""").findAll(source).count())
+        // Every write waits for the launch repairs (they move night keys the write's marks are kept under),
+        // and asks Settings' "Send to Health Connect" switch first.
+        assertEquals(1, Regex("""HealthFlush\(\{ launchRepairs\.join\(\); healthWriter\.flush\(\) \}, appScope, log, enabled = healthSwitch::isOn\)""").findAll(source).count())
         assertTrue(source.indexOf("private val launchRepairs") in 0 until source.indexOf("val healthFlush"), "the repairs start before the first write can")
         // A store with no generation yet (a reinstall) starts above what an earlier install left in Health Connect.
         assertTrue("generation = WriteGeneration(StoreWriteGenerations({ database.await() }, wallNow)) { clock.nowMillis() }" in source)
@@ -39,7 +43,8 @@ class AppContainerHistoryWiringTest {
         // The writer's sleep defaults to none: the app must hand it the store's nights, edits and naps.
         assertTrue("sleep = StoreHealthSleep({ database.await() }, wallNow, ZoneId::systemDefault)" in source)
         assertTrue("generation = WriteGeneration(StoreWriteGenerations({ database.await() }, wallNow))" in source)
-        assertTrue("port = healthConnect" in source)
+        // The writer reaches Health Connect through the switched port (refused while the switch is OFF).
+        assertTrue("port = switchedHealthConnect" in source)
         assertEquals(1, Regex("""JetpackHealthConnect\(context\)""").findAll(source).count(), "one Health Connect client")
     }
 

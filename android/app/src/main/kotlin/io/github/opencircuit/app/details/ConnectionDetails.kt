@@ -5,6 +5,7 @@ import io.github.opencircuit.app.live.LiveMode
 import io.github.opencircuit.app.live.MeasureEvidence
 import io.github.opencircuit.app.session.ConnectionTimings
 import io.github.opencircuit.app.session.DispatchCounts
+import io.github.opencircuit.app.session.LeaveEvent
 import io.github.opencircuit.app.session.SessionTeardowns
 import io.github.opencircuit.app.sync.AutoSyncSkip
 import io.github.opencircuit.app.sync.AutoSyncSkipReason
@@ -16,6 +17,7 @@ import io.github.opencircuit.ble.RememberedRing
 import io.github.opencircuit.ble.ScanDiagnostic
 import io.github.opencircuit.ringkit.HistoryDrainPlan.TeardownReason
 import io.github.opencircuit.store.SyncLogEntry
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.ZoneId
@@ -47,6 +49,8 @@ data class DetailsSources(
     val pairingOutcome: StateFlow<PairingOutcome?> = MutableStateFlow(null),
     /** `(scanner as? ScanDiagnostics)?.lastMatch`, or null when the scanner keeps none. */
     val scanMatch: StateFlow<ScanDiagnostic?>? = null,
+    /** The store's size and counts, read again as readings are written ([StorageSource]); null: no store. */
+    val storage: Flow<StorageOutcome>? = null,
 )
 
 /** One moment's inputs to the card. Null means the surface is absent ("not available"). */
@@ -69,8 +73,16 @@ data class DetailsInput(
     val syncLog: List<SyncLogEntry>? = null,
     /** The automatic syncs that did not run this session, oldest first; null when the session runs none. */
     val autoSyncSkips: List<AutoSyncSkip>? = null,
-    /** The phone's time zone, for the skips' times. */
+    /** What "Disconnect after syncing" did because the user left the app, oldest first; null when there is no ring session. */
+    val leaveEvents: List<LeaveEvent>? = null,
+    /** The phone's time zone, for the skips' times and the stored days. */
     val zone: ZoneId = ZoneOffset.UTC,
+    /** The store's size and counts; null before the first read or with no store. */
+    val storage: StorageReport? = null,
+    /** True while the card is expanded, so a missing count is "counting…" rather than "not available". */
+    val storageAsked: Boolean = false,
+    /** The kind (an exception class name, never a message) of the failure that kept the last count from being made. */
+    val storageFailure: String? = null,
 )
 
 /**
@@ -145,7 +157,17 @@ object ConnectionDetailsPresenter {
             DetailRow("Last sync continuity", input.syncLog?.let(SyncLogLines::continuity) ?: NOT_AVAILABLE),
             DetailRow("Ring capacity", input.syncLog?.let(SyncLogLines::capacity) ?: NOT_AVAILABLE),
             DetailRow("Auto-sync skipped", input.autoSyncSkips?.let { autoSyncSkips(it, input.zone) } ?: NOT_AVAILABLE),
+            DetailRow("Closed on leaving", input.leaveEvents?.let { leaveEvents(it, input.zone) } ?: NOT_AVAILABLE),
+            DetailRow("Storage", storage(input)),
         )
+    }
+
+    /** The Storage row: the latest failure's kind, else the count, else "counting…" once asked, else "not available". */
+    private fun storage(input: DetailsInput): String = when {
+        input.storageFailure != null -> "couldn't count the store (${input.storageFailure})"
+        input.storage != null -> StorageLine.value(input.storage, input.zone)
+        input.storageAsked -> "counting…"
+        else -> NOT_AVAILABLE
     }
 
     /** The newest [SKIPS_SHOWN] skips, newest first: when, which sync, why, and whether the link was closed. */
@@ -157,6 +179,23 @@ object ConnectionDetailsPresenter {
         }
         val earlier = skips.size - SKIPS_SHOWN
         return if (earlier > 0) "$shown (+$earlier earlier)" else shown
+    }
+
+    /**
+     * What "Disconnect after syncing" did because the user left, newest first, at the phone's local
+     * time: the user's return reconnects the ring at once, so this is where a close shows afterwards.
+     */
+    private fun leaveEvents(events: List<LeaveEvent>, zone: ZoneId): String {
+        if (events.isEmpty()) return "none since the app started"
+        return events.reversed().joinToString("; ") { event ->
+            val words = when (event.kind) {
+                LeaveEvent.Kind.CLOSED_ON_LEAVING -> "closed the link when you left the app"
+                LeaveEvent.Kind.CLOSED_AFTER_SYNC -> "closed the link when the sync running as you left ended"
+                LeaveEvent.Kind.FOUND_UP_WHILE_AWAY -> "the link came up while you were away: closed it"
+                LeaveEvent.Kind.RECONNECTED_ON_RETURN -> "you came back: reconnecting"
+            }
+            "${CLOCK.format(event.at.atZone(zone))} $words"
+        }
     }
 
     private fun trigger(trigger: AutoSyncTrigger): String = when (trigger) {
