@@ -224,6 +224,9 @@ class RingSessionController(
     /** Keeps the link closed while the user is away ([onAppLeft]); cancelled when they come back. */
     private val awayGuard = AtomicReference<Job?>(null)
 
+    /** Orders the guard's close against the user's return. */
+    private val awayLock = Any()
+
     /**
      * The connection attempt the user asked for ([connect]), or null: taken at that attempt's
      * link-up ([takeUserLinkUp]), and dropped when the attempt ends without one ([settleUserLinkUp]).
@@ -300,6 +303,7 @@ class RingSessionController(
         // The switch closed it because the user left: it comes back with them ([onAppReturned]).
         reconnectOnReturn.set(closed || syncing)
         val guard = scope.launch {
+            val guardJob = coroutineContext[Job]
             var syncSeen = syncing
             // Closed once per time the link leaves rest: a close the link has not acted on yet is not a second event.
             var closedSinceRest = closed
@@ -312,17 +316,22 @@ class RingSessionController(
                     closedSinceRest = false
                     return@collect
                 }
-                // The switch and the app's place read again: a guard is never meant to close a link in front.
-                if (!disconnectAfterSync()) return@collect
-                val kind = if (syncSeen) LeaveEvent.Kind.CLOSED_AFTER_SYNC else LeaveEvent.Kind.FOUND_UP_WHILE_AWAY
-                syncSeen = false
-                if (closedSinceRest) {
-                    close()
-                } else {
-                    closeWhileAway(kind)
-                    closedSinceRest = true
+                // The guard runs off the main thread: under the lock the user's return ([onAppReturned]) either
+                // already cancelled it (it does nothing) or waits for this close, so a close never lands after the return.
+                synchronized(awayLock) {
+                    if (guardJob?.isActive != true) return@collect
+                    // The switch and the app's place read again: a guard is never meant to close a link in front.
+                    if (!disconnectAfterSync()) return@collect
+                    val kind = if (syncSeen) LeaveEvent.Kind.CLOSED_AFTER_SYNC else LeaveEvent.Kind.FOUND_UP_WHILE_AWAY
+                    syncSeen = false
+                    if (closedSinceRest) {
+                        close()
+                    } else {
+                        closeWhileAway(kind)
+                        closedSinceRest = true
+                    }
+                    reconnectOnReturn.set(true)
                 }
-                reconnectOnReturn.set(true)
             }
         }
         awayGuard.getAndSet(guard)?.cancel()
@@ -335,8 +344,11 @@ class RingSessionController(
      * leaving stays closed.
      */
     fun onAppReturned() {
-        awayGuard.getAndSet(null)?.cancel()
-        if (!reconnectOnReturn.getAndSet(false)) return
+        val reconnect = synchronized(awayLock) {
+            awayGuard.getAndSet(null)?.cancel()
+            reconnectOnReturn.getAndSet(false)
+        }
+        if (!reconnect) return
         // A paused sync the activity's start resumed connects the ring itself: one connect, its own.
         if (sync.isSyncing.value) return
         if (link.state.value == LinkState.Idle) {

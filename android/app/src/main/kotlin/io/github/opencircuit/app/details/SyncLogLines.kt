@@ -151,6 +151,6 @@ internal object SyncLogLines {
     private const val EPOCH_SECONDS = 150L
     private val ONE_EPOCH_RANGE = (EPOCH_SECONDS - 60)..(EPOCH_SECONDS + 60)
 
-    private const val NO_SYNC ="no sync yet"
+    private const val NO_SYNC = "no sync yet"
     private const val NOT_AVAILABLE = "not available"
 }
