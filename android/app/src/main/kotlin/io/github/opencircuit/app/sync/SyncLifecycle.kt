@@ -33,9 +33,10 @@ object SyncLifecycle {
     fun disconnectAfterSync(switchOn: Boolean, inForeground: Boolean): Boolean = switchOn && !inForeground
 
     /**
-     * The activity stopped (not for a rotation): close an idle held link when the switch says so.
-     * A running sync is not cut here; it pauses, and its own end closes the link.
+     * The activity stopped: whether the user leaving makes the switch close the link and keep it
+     * closed until they come back (the session's guard) — with the switch on, and not for a
+     * rotation. Whatever state the link is in; a running sync is not cut, it pauses and its own end
+     * closes the link.
      */
-    fun disconnectOnStop(switchOn: Boolean, linkUp: Boolean, syncing: Boolean, changingConfigurations: Boolean): Boolean =
-        switchOn && linkUp && !syncing && !changingConfigurations
+    fun closesOnLeaving(switchOn: Boolean, changingConfigurations: Boolean): Boolean = switchOn && !changingConfigurations
 }

@@ -161,6 +161,7 @@ class RingViewModel(
                 }.combine(session.liveMeasure.state.map { it.evidence }.distinctUntilChanged()) { input, evidence -> input.copy(lastMeasure = evidence) }
                     .combine(session.syncRecords.entries) { input, log -> input.copy(syncLog = log) }
                     .combine(session.triggers?.skips ?: flowOf(null)) { input, skips -> input.copy(autoSyncSkips = skips) }
+                    .combine(session.leaveEvents) { input, events -> input.copy(leaveEvents = events) }
             }
         }
         val scanKept = details.scanMatch != null

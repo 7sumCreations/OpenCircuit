@@ -5,6 +5,7 @@ import io.github.opencircuit.app.live.LiveMode
 import io.github.opencircuit.app.live.MeasureEvidence
 import io.github.opencircuit.app.session.ConnectionTimings
 import io.github.opencircuit.app.session.DispatchCounts
+import io.github.opencircuit.app.session.LeaveEvent
 import io.github.opencircuit.app.session.SessionTeardowns
 import io.github.opencircuit.app.sync.AutoSyncSkip
 import io.github.opencircuit.app.sync.AutoSyncSkipReason
@@ -72,6 +73,8 @@ data class DetailsInput(
     val syncLog: List<SyncLogEntry>? = null,
     /** The automatic syncs that did not run this session, oldest first; null when the session runs none. */
     val autoSyncSkips: List<AutoSyncSkip>? = null,
+    /** What "Disconnect after syncing" did because the user left the app, oldest first; null when there is no ring session. */
+    val leaveEvents: List<LeaveEvent>? = null,
     /** The phone's time zone, for the skips' times and the stored days. */
     val zone: ZoneId = ZoneOffset.UTC,
     /** The store's size and counts; null before the first read or with no store. */
@@ -154,6 +157,7 @@ object ConnectionDetailsPresenter {
             DetailRow("Last sync continuity", input.syncLog?.let(SyncLogLines::continuity) ?: NOT_AVAILABLE),
             DetailRow("Ring capacity", input.syncLog?.let(SyncLogLines::capacity) ?: NOT_AVAILABLE),
             DetailRow("Auto-sync skipped", input.autoSyncSkips?.let { autoSyncSkips(it, input.zone) } ?: NOT_AVAILABLE),
+            DetailRow("Closed on leaving", input.leaveEvents?.let { leaveEvents(it, input.zone) } ?: NOT_AVAILABLE),
             DetailRow("Storage", storage(input)),
         )
     }
@@ -175,6 +179,23 @@ object ConnectionDetailsPresenter {
         }
         val earlier = skips.size - SKIPS_SHOWN
         return if (earlier > 0) "$shown (+$earlier earlier)" else shown
+    }
+
+    /**
+     * What "Disconnect after syncing" did because the user left, newest first, at the phone's local
+     * time: the user's return reconnects the ring at once, so this is where a close shows afterwards.
+     */
+    private fun leaveEvents(events: List<LeaveEvent>, zone: ZoneId): String {
+        if (events.isEmpty()) return "none since the app started"
+        return events.reversed().joinToString("; ") { event ->
+            val words = when (event.kind) {
+                LeaveEvent.Kind.CLOSED_ON_LEAVING -> "closed the link when you left the app"
+                LeaveEvent.Kind.CLOSED_AFTER_SYNC -> "closed the link when the sync running as you left ended"
+                LeaveEvent.Kind.FOUND_UP_WHILE_AWAY -> "the link came up while you were away: closed it"
+                LeaveEvent.Kind.RECONNECTED_ON_RETURN -> "you came back: reconnecting"
+            }
+            "${CLOCK.format(event.at.atZone(zone))} $words"
+        }
     }
 
     private fun trigger(trigger: AutoSyncTrigger): String = when (trigger) {

@@ -17,14 +17,37 @@ import io.github.opencircuit.ble.RingLink
 import io.github.opencircuit.ble.SendResult
 import io.github.opencircuit.ringkit.Command
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * One thing "Disconnect after syncing" did because the user left the app, kept for Connection
+ * details: the owner's return reconnects the ring at once, so without this nothing shows that the
+ * link was ever closed. A time and a kind only; never a reading.
+ */
+data class LeaveEvent(val at: Instant, val kind: Kind) {
+    enum class Kind {
+        /** The user left; the link (up, coming up, or retrying) was closed then. */
+        CLOSED_ON_LEAVING,
+
+        /** The sync running when the user left ended with the link still open; it was closed then. */
+        CLOSED_AFTER_SYNC,
+
+        /** Something brought the link up while the user was away; it was closed again. */
+        FOUND_UP_WHILE_AWAY,
+
+        /** The user came back to a link the switch had closed: it reconnects. */
+        RECONNECTED_ON_RETURN,
+    }
+}
 
 /** The link's torn-down connections as the app saw them. */
 data class SessionTeardowns(
@@ -185,8 +208,21 @@ class RingSessionController(
 
     private val started = AtomicBoolean(false)
 
-    /** The user left with the link up (or a sync running) and the switch on: their return connects it again. */
+    /** The switch closed the link because the user left (or a sync was running then): their return connects it again. */
     private val reconnectOnReturn = AtomicBoolean(false)
+
+    /** The phone's wall clock, for [leaveEvents]. */
+    private val wallClock: () -> Instant = history.wallClock
+
+    private val logLine: (String) -> Unit = log
+
+    private val leaveEventsFlow = MutableStateFlow<List<LeaveEvent>>(emptyList())
+
+    /** What the switch did because the user left, oldest first (the last [LEAVE_EVENTS_KEPT]), for Connection details. */
+    val leaveEvents: StateFlow<List<LeaveEvent>> = leaveEventsFlow.asStateFlow()
+
+    /** Keeps the link closed while the user is away ([onAppLeft]); cancelled when they come back. */
+    private val awayGuard = AtomicReference<Job?>(null)
 
     /**
      * The connection attempt the user asked for ([connect]), or null: taken at that attempt's
@@ -244,41 +280,104 @@ class RingSessionController(
     }
 
     /**
-     * The user left the app ([SyncLifecycle.disconnectOnStop]): with "Disconnect after syncing"
-     * [switchOn], an idle held link closes — a running measure is stopped first, as the user's own
-     * Disconnect does. A running sync is left to its pause; its end closes the link. A sync that had
-     * already decided to keep the link (its commit returned while the app was in front) does not
-     * close it, so once that sync ends the link closes here — if the user is still away then.
+     * The user left the app: with "Disconnect after syncing" [switchOn] (and not a configuration
+     * change), the link is closed now in whatever state it is — up, still coming up, or retrying
+     * after a drop ([closableWhileAway]) — a running measure stopped first, as the user's own
+     * Disconnect does. A running sync is left to its pause; its end closes the link.
+     *
+     * The close is not a one-time look: until the user comes back ([onAppReturned]) a guard keeps
+     * the link closed. Whenever no sync runs and the link is anything but at rest, it is closed again
+     * — a sync that ended keeping the link (its commit returned while the app was in front), a
+     * sync's end that found the link momentarily down, the link's own retry after a drop, a slow
+     * ring finishing its auth. A sync (the night's catch-up) runs untouched: its own end closes the
+     * link. Each close is kept in [leaveEvents] for Connection details. A link the user had closed
+     * themselves before leaving is at rest, so nothing is closed and their return reconnects nothing.
      */
     fun onAppLeft(switchOn: Boolean, changingConfigurations: Boolean) {
-        val linkUp = link.state.value == LinkState.Authenticated
-        // The switch closes it because the user left: it comes back with them ([onAppReturned]).
-        if (switchOn && !changingConfigurations) reconnectOnReturn.set(linkUp || sync.isSyncing.value)
-        if (switchOn && !changingConfigurations && sync.isSyncing.value) {
-            scope.launch {
-                sync.isSyncing.first { !it }
-                if (disconnectAfterSync() && link.state.value == LinkState.Authenticated && !sync.isSyncing.value) {
-                    liveMeasure.stop()
-                    link.disconnect()
+        if (!SyncLifecycle.closesOnLeaving(switchOn, changingConfigurations)) return
+        val syncing = sync.isSyncing.value
+        val closed = !syncing && closeWhileAway(LeaveEvent.Kind.CLOSED_ON_LEAVING)
+        // The switch closed it because the user left: it comes back with them ([onAppReturned]).
+        reconnectOnReturn.set(closed || syncing)
+        val guard = scope.launch {
+            var syncSeen = syncing
+            // Closed once per time the link leaves rest: a close the link has not acted on yet is not a second event.
+            var closedSinceRest = closed
+            combine(link.state, sync.isSyncing) { state, running -> state to running }.collect { (state, running) ->
+                if (running) {
+                    syncSeen = true
+                    return@collect
                 }
+                if (!state.closableWhileAway) {
+                    closedSinceRest = false
+                    return@collect
+                }
+                // The switch and the app's place read again: a guard is never meant to close a link in front.
+                if (!disconnectAfterSync()) return@collect
+                val kind = if (syncSeen) LeaveEvent.Kind.CLOSED_AFTER_SYNC else LeaveEvent.Kind.FOUND_UP_WHILE_AWAY
+                syncSeen = false
+                if (closedSinceRest) {
+                    close()
+                } else {
+                    closeWhileAway(kind)
+                    closedSinceRest = true
+                }
+                reconnectOnReturn.set(true)
             }
         }
-        if (!SyncLifecycle.disconnectOnStop(switchOn, linkUp, sync.isSyncing.value, changingConfigurations)) return
+        awayGuard.getAndSet(guard)?.cancel()
+    }
+
+    /**
+     * The user came back to the app: the guard [onAppLeft] started stops, and a link "Disconnect
+     * after syncing" closed because they left (or a sync running then) connects again —
+     * automatically, so the link-up's own rules apply. A link the user had closed themselves before
+     * leaving stays closed.
+     */
+    fun onAppReturned() {
+        awayGuard.getAndSet(null)?.cancel()
+        if (!reconnectOnReturn.getAndSet(false)) return
+        // A paused sync the activity's start resumed connects the ring itself: one connect, its own.
+        if (sync.isSyncing.value) return
+        if (link.state.value == LinkState.Idle) {
+            noteLeaveEvent(LeaveEvent.Kind.RECONNECTED_ON_RETURN)
+            reconnect()
+        }
+    }
+
+    /** Closes the link if it is anything but at rest, and keeps [kind] for Connection details; false when there was nothing to close. */
+    private fun closeWhileAway(kind: LeaveEvent.Kind): Boolean {
+        if (!link.state.value.closableWhileAway) return false
+        close()
+        noteLeaveEvent(kind)
+        return true
+    }
+
+    private fun close() {
         liveMeasure.stop()
         link.disconnect()
     }
 
-    /**
-     * The user came back to the app: a link "Disconnect after syncing" closed because they left
-     * ([onAppLeft] found it up, or a sync running on it) connects again — automatically, so the
-     * link-up's own rules apply. A link the user had closed themselves before leaving stays closed.
-     */
-    fun onAppReturned() {
-        if (!reconnectOnReturn.getAndSet(false)) return
-        // A paused sync the activity's start resumed connects the ring itself: one connect, its own.
-        if (sync.isSyncing.value) return
-        if (link.state.value == LinkState.Idle) reconnect()
+    private fun noteLeaveEvent(kind: LeaveEvent.Kind) {
+        val event = LeaveEvent(wallClock(), kind)
+        leaveEventsFlow.update { (it + event).takeLast(LEAVE_EVENTS_KEPT) }
+        logLine("leave-close: ${kind.name.lowercase()}")
     }
+
+    /**
+     * The link holds a connection, is making one, or will make one on its own (a retry after a
+     * drop, a standing connection waiting for the ring): "Disconnect after syncing" closes it while
+     * the user is away. At rest: idle, Bluetooth off, a failed pairing (never retried on its own),
+     * and a pairing in progress (Android's prompt is the user's, not something to cut). Every state
+     * is listed, so a new one must be placed here.
+     */
+    private val LinkState.closableWhileAway: Boolean
+        get() = when (this) {
+            LinkState.Connecting, LinkState.Discovering, LinkState.Preparing, LinkState.Authenticating,
+            LinkState.NotStreaming, LinkState.Authenticated, is LinkState.Reconnecting, LinkState.WaitingForRing,
+            LinkState.BondLostSuspected -> true
+            LinkState.Idle, LinkState.BluetoothOff, is LinkState.PairingFailed, LinkState.PairingNeeded -> false
+        }
 
     /**
      * The user's Sync now (the Ring tab, Today's pull to refresh): the automatic heart-rate measure
@@ -376,6 +475,9 @@ class RingSessionController(
     }
 
     private companion object {
+        /** How many [LeaveEvent]s are kept. */
+        const val LEAVE_EVENTS_KEPT = 6
+
         /** Device-status descriptor, sent by the ring on its own (PROTOCOL.md §5.4). */
         const val DESCRIPTOR = 0x10
 

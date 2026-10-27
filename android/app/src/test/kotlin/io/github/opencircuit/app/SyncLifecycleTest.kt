@@ -50,11 +50,9 @@ class SyncLifecycleTest {
     }
 
     @Test
-    fun leavingTheAppClosesAnIdleHeldLinkOnlyWithTheSwitchOn() {
-        assertEquals(true, SyncLifecycle.disconnectOnStop(switchOn = true, linkUp = true, syncing = false, changingConfigurations = false))
-        assertEquals(false, SyncLifecycle.disconnectOnStop(switchOn = false, linkUp = true, syncing = false, changingConfigurations = false), "switch off: the link is held")
-        assertEquals(false, SyncLifecycle.disconnectOnStop(switchOn = true, linkUp = false, syncing = false, changingConfigurations = false), "no link to close")
-        assertEquals(false, SyncLifecycle.disconnectOnStop(switchOn = true, linkUp = true, syncing = true, changingConfigurations = false), "a running sync pauses; its own end closes the link")
-        assertEquals(false, SyncLifecycle.disconnectOnStop(switchOn = true, linkUp = true, syncing = false, changingConfigurations = true), "a rotation is not leaving")
+    fun leavingTheAppClosesTheLinkOnlyWithTheSwitchOnAndNotForARotation() {
+        assertEquals(true, SyncLifecycle.closesOnLeaving(switchOn = true, changingConfigurations = false))
+        assertEquals(false, SyncLifecycle.closesOnLeaving(switchOn = false, changingConfigurations = false), "switch off: the link is held")
+        assertEquals(false, SyncLifecycle.closesOnLeaving(switchOn = true, changingConfigurations = true), "a rotation is not leaving")
     }
 }
