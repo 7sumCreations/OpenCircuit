@@ -70,7 +70,7 @@ class StorageSource(
             delay(every)
         }
     }.catch { e ->
-        val kind = e::class.java.simpleName
+        val kind = failureKind(e)
         log("Storage line: the store could not be watched ($kind)")
         emit(StorageOutcome.Failed(kind))
     }
@@ -80,10 +80,13 @@ class StorageSource(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        val kind = e::class.java.simpleName
+        val kind = failureKind(e)
         log("Storage line: the store could not be counted ($kind)")
         StorageOutcome.Failed(kind)
     }
+
+    /** The exception's class name; an anonymous class has none, so it is "unknown error" (never the message). */
+    private fun failureKind(e: Throwable): String = e::class.java.simpleName.ifEmpty { "unknown error" }
 
     companion object {
         val EVERY: Duration = 2.seconds
