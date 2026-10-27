@@ -249,6 +249,17 @@ class SleepDifferentialTest {
         ).flatMap { night ->
             listOf("default", "noreanchor", "nomorning").map { Divergence(night, "sel UTC $it") }
         }.toSet(),
+        // PORTING.md, the evidence-free lead-in departure: a still, calm stretch before the ring's
+        // sleep program starts is not sleep.
+        // The one corpus night it moves is the activity-tagged desk stillness before a real nap
+        // (upstream staged the desk as asleep): onset +172 min, asleep 215 → 93 min. Its staging,
+        // every staging variant and the metrics read from that staging move together.
+        "evidence-free-lead-in-is-awake" to listOf(
+            "stg", "sum", "min", "win",
+            "stgv noleadprotect", "stgv nocadence", "stgv nowear", "stgv nooffset",
+            "stgv norescue", "stgv nowiden", "stgv baseline", "stgv rrvar",
+            "selstg America/New_York", "cscore", "cfac", "hrstage", "avg",
+        ).map { Divergence("napday-008", it) }.toSet(),
     )
 
     /** The tokens that identify a golden line among its night's lines: `sel <zone> <variant>`, `selstg <zone>`, else the first token. */
@@ -276,9 +287,25 @@ class SleepDifferentialTest {
     private fun allowedBy(id: String, kind: String): String? =
         DELIBERATE_DIVERGENCES.entries.firstOrNull { Divergence(id, kind) in it.value }?.key
 
-    /** Compare one night; whole lines, exact, except tolerated double fields and listed deliberate divergences. */
-    private fun compare(id: String, expected: List<String>, actual: List<String>, report: Report) {
-        report.lines += expected.size
+    /**
+     * Compare one night; whole lines, exact, except tolerated double fields and listed deliberate
+     * divergences. A listed line kind is compared as a WHOLE (every line of that kind, golden against
+     * Kotlin), so a deliberate change may also change how many lines of that kind there are — a
+     * staging change moves the number of `stg` segments. Every other line is compared position by
+     * position.
+     */
+    private fun compare(id: String, allExpected: List<String>, allActual: List<String>, report: Report) {
+        report.lines += allExpected.size
+        val listedKinds = (allExpected + allActual).map { lineKind(it) }.filter { allowedBy(id, it) != null }.toSet()
+        for (kind in listedKinds) {
+            val e = allExpected.filter { lineKind(it) == kind }
+            val a = allActual.filter { lineKind(it) == kind }
+            if (e == a) continue
+            report.allowed.getOrPut(checkNotNull(allowedBy(id, kind))) { mutableListOf() } += "$id: golden $e kotlin $a"
+            report.allowedSeen += Divergence(id, kind)
+        }
+        val expected = allExpected.filter { lineKind(it) !in listedKinds }
+        val actual = allActual.filter { lineKind(it) !in listedKinds }
         if (expected.size != actual.size) {
             report.mismatches += "$id: ${expected.size} golden lines vs ${actual.size} Kotlin lines\n  golden: $expected\n  kotlin: $actual"
             return
@@ -286,13 +313,6 @@ class SleepDifferentialTest {
         for (k in expected.indices) {
             val e = expected[k]
             val a = actual[k]
-            val kind = lineKind(e)
-            val improvement = allowedBy(id, kind)
-            if (improvement != null && e != a && lineKind(a) == kind) {
-                report.allowed.getOrPut(improvement) { mutableListOf() } += "$id: golden '$e' kotlin '$a'"
-                report.allowedSeen += Divergence(id, kind)
-                continue
-            }
             val eTokens = e.split(' ')
             if (eTokens[0] in DOUBLE_FIELDS) {
                 val aTokens = a.split(' ')
