@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Everything the Ring screen shows. */
 data class RingUiState(
@@ -210,6 +211,21 @@ class RingViewModel(
     private companion object {
         /** How long Copy waits for its one count before the row says "counting…". */
         const val COPY_COUNT_WAIT_MILLIS = 3_000L
+    }
+
+    private val copyPending = AtomicBoolean(false)
+
+    /**
+     * [copyTextWithStorage] for a tap on Copy: null when an earlier tap's copy is still counting
+     * (that one will put its text on the clipboard; a second would only overlap it).
+     */
+    suspend fun copyDetailsText(): String? {
+        if (!copyPending.compareAndSet(false, true)) return null
+        try {
+            return copyTextWithStorage()
+        } finally {
+            copyPending.set(false)
+        }
     }
 
     /**

@@ -304,7 +304,8 @@ class MainActivity : ComponentActivity() {
         // The Storage row needs a count even when the card is collapsed: the view model takes one
         // (waiting a few seconds at most) and the text is put on the clipboard once it is ready.
         lifecycleScope.launch {
-            val text = ringViewModel.copyTextWithStorage()
+            // Null: an earlier tap's copy is still counting and will put its text on the clipboard.
+            val text = ringViewModel.copyDetailsText() ?: return@launch
             getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpenCircuit connection details", text))
         }
     }
