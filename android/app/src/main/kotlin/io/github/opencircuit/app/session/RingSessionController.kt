@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
@@ -82,7 +83,7 @@ class RingSessionController(
     private val scope: CoroutineScope,
     /** Monotonic milliseconds (never jumps with the wall clock); virtual time in tests. */
     monotonicMillis: () -> Long,
-    log: (String) -> Unit,
+    private val log: (String) -> Unit,
     /** Where the ring's history is kept; without one every page is refused and stays on the ring. */
     history: SessionHistory = SessionHistory.NONE,
     /** Today is on screen (resumed): only then does a sync's end start live heart rate ([autoLive]). */
@@ -214,7 +215,8 @@ class RingSessionController(
     /** The phone's wall clock, for [leaveEvents]. */
     private val wallClock: () -> Instant = history.wallClock
 
-    private val logLine: (String) -> Unit = log
+    /** A close of the leave-close is queued on the link and may not have settled yet; read by the return. */
+    private val closeQueued = AtomicBoolean(false)
 
     private val leaveEventsFlow = MutableStateFlow<List<LeaveEvent>>(emptyList())
 
@@ -299,14 +301,18 @@ class RingSessionController(
     fun onAppLeft(switchOn: Boolean, changingConfigurations: Boolean) {
         if (!SyncLifecycle.closesOnLeaving(switchOn, changingConfigurations)) return
         val syncing = sync.isSyncing.value
+        val stateBeforeClose = link.state.value
         val closed = !syncing && closeWhileAway(LeaveEvent.Kind.CLOSED_ON_LEAVING)
         // The switch closed it because the user left: it comes back with them ([onAppReturned]).
-        reconnectOnReturn.set(closed || syncing)
+        // Only ever raised here: a second leave (nothing left to close) must not clear an earlier one's debt.
+        if (closed || syncing) reconnectOnReturn.set(true)
         val guard = scope.launch {
-            val guardJob = coroutineContext[Job]
+            val guardJob = coroutineContext.job
             var syncSeen = syncing
             // Closed once per time the link leaves rest: a close the link has not acted on yet is not a second event.
-            var closedSinceRest = closed
+            var closedSinceRest = false
+            // The leave's own close is queued: until the link acts on it the state still reads as it did, which is no new link-up.
+            var staleState: LinkState? = if (closed) stateBeforeClose else null
             combine(link.state, sync.isSyncing) { state, running -> state to running }.collect { (state, running) ->
                 if (running) {
                     syncSeen = true
@@ -314,22 +320,23 @@ class RingSessionController(
                 }
                 if (!state.closableWhileAway) {
                     closedSinceRest = false
+                    staleState = null
                     return@collect
                 }
+                if (state == staleState) return@collect
+                staleState = null
                 // The guard runs off the main thread: under the lock the user's return ([onAppReturned]) either
                 // already cancelled it (it does nothing) or waits for this close, so a close never lands after the return.
                 synchronized(awayLock) {
-                    if (guardJob?.isActive != true) return@collect
+                    if (!guardJob.isActive) return@collect
                     // The switch and the app's place read again: a guard is never meant to close a link in front.
                     if (!disconnectAfterSync()) return@collect
+                    // A close already queued shows the state it found until the link processes it: not a second close.
+                    if (closedSinceRest) return@collect
                     val kind = if (syncSeen) LeaveEvent.Kind.CLOSED_AFTER_SYNC else LeaveEvent.Kind.FOUND_UP_WHILE_AWAY
                     syncSeen = false
-                    if (closedSinceRest) {
-                        close()
-                    } else {
-                        closeWhileAway(kind)
-                        closedSinceRest = true
-                    }
+                    closeWhileAway(kind)
+                    closedSinceRest = true
                     reconnectOnReturn.set(true)
                 }
             }
@@ -351,7 +358,10 @@ class RingSessionController(
         if (!reconnect) return
         // A paused sync the activity's start resumed connects the ring itself: one connect, its own.
         if (sync.isSyncing.value) return
-        if (link.state.value == LinkState.Idle) {
+        // A close of ours may still be queued on the link (the state shows it up until it settles to
+        // Idle); the connect is queued behind it. A link up with no close of ours pending is left alone.
+        val closePending = closeQueued.getAndSet(false)
+        if (closePending || link.state.value == LinkState.Idle) {
             noteLeaveEvent(LeaveEvent.Kind.RECONNECTED_ON_RETURN)
             reconnect()
         }
@@ -366,6 +376,7 @@ class RingSessionController(
     }
 
     private fun close() {
+        closeQueued.set(true)
         liveMeasure.stop()
         link.disconnect()
     }
@@ -373,7 +384,7 @@ class RingSessionController(
     private fun noteLeaveEvent(kind: LeaveEvent.Kind) {
         val event = LeaveEvent(wallClock(), kind)
         leaveEventsFlow.update { (it + event).takeLast(LEAVE_EVENTS_KEPT) }
-        logLine("leave-close: ${kind.name.lowercase()}")
+        log("leave-close: ${kind.name.lowercase()}")
     }
 
     /**

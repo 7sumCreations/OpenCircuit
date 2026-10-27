@@ -73,7 +73,8 @@ class LeaveCloseReturnRaceTest {
 
             // The link comes up again by itself while away; the guard decides to close and is held inside the close.
             link.hold = CountDownLatch(1)
-            link.fake.setState(LinkState.Authenticated)
+            // A different state from the one the leave closed, so it cannot be mistaken for the queued close's stale reading.
+            link.fake.setState(LinkState.Connecting)
             assertTrue(link.closing.await(10, TimeUnit.SECONDS), "the guard decided to close")
 
             // The user comes back, on another thread, while the close is in flight.
