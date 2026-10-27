@@ -187,11 +187,18 @@ object HealthCardPresenter {
         return connected(input, access, share)
     }
 
-    /** Health Connect is not on this phone at all: there is nothing to connect to, and the card says so. */
+    /**
+     * Health Connect cannot be used by this profile (a private space or work profile without its
+     * own Health Connect, or none installed): there is nothing to press, so the card shows no
+     * button and says why.
+     */
     private fun notAvailable(): HealthCardUi = HealthCardUi(
-        headline = "Health Connect is not available",
-        body = "Install or enable Health Connect in system settings, then come back.",
-        button = CONNECT,
+        headline = "Health Connect isn't available here",
+        body = "Android says Health Connect can't be used by this profile. This happens when OpenCircuit is " +
+            "installed in a private space or another profile without its own Health Connect. Install " +
+            "OpenCircuit in your main profile, or check that Health Connect is installed and enabled for " +
+            "this profile in Settings → Apps. Your readings stay safe in this app either way.",
+        button = null,
         action = null,
         buttonEnabled = false,
     )

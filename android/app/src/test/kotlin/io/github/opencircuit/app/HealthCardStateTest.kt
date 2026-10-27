@@ -63,14 +63,26 @@ class HealthCardStateTest {
     }
 
     @Test
-    fun anUnavailableHealthConnectSaysSoAndTheButtonIsOff() {
+    fun anUnavailableHealthConnectSaysWhyAndShowsNoButton() {
         val ui = card(HealthAccessState(available = false, granted = all))
 
-        assertEquals("Health Connect is not available", ui.headline)
-        assertEquals("Install or enable Health Connect in system settings, then come back.", ui.body)
-        assertEquals("Connect Health Connect", ui.button)
-        assertFalse(ui.buttonEnabled)
+        assertEquals("Health Connect isn't available here", ui.headline)
+        assertNull(ui.button)
         assertNull(ui.action)
+        val body = ui.body.orEmpty()
+        assertTrue("this profile" in body, body)
+        assertTrue("private space" in body, body)
+        assertTrue("Your readings stay safe in this app either way." in body, body)
+    }
+
+    @Test
+    fun noShownButtonIsEverDead() {
+        for (available in listOf(null, true, false)) for (asked in listOf(false, true))
+            for (granted in listOf(emptySet(), setOf(HealthPermission.HEART_RATE), all)) {
+                val ui = card(HealthAccessState(available = available, granted = granted, asked = asked))
+                val label = "available=$available asked=$asked granted=$granted"
+                assertTrue(ui.button == null || (ui.buttonEnabled && ui.action != null), label)
+            }
     }
 
     @Test
