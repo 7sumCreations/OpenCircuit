@@ -88,6 +88,28 @@ class ConnectionDetailsSyncLogTest {
     }
 
     @Test
+    fun aGapOfExactlyOneEpochNamesTheSingleRecordTheRingDidNotSend() {
+        // 150 s = one 150 s epoch. It used to read "2 min missing" (150 s floored to whole minutes).
+        val expected = "1 record (2.5 min) not sent by the ring (sleep channel)"
+        for (seconds in listOf(100L, 150L, 200L)) {
+            assertEquals(
+                expected,
+                rows(listOf(entry(sleep = Continuity(ContinuityKind.GAP, seconds))))["Last sync continuity"],
+                "gap $seconds s",
+            )
+        }
+    }
+
+    @Test
+    fun aMultiEpochGapIsNeverUnderStated() {
+        fun words(seconds: Long) = rows(listOf(entry(allDay = Continuity(ContinuityKind.GAP, seconds))))["Last sync continuity"]
+        assertEquals("5 min missing (all-day channel)", words(300))
+        assertEquals("7.5 min missing (all-day channel)", words(450))
+        // A few seconds past a whole minute is not floored away either.
+        assertEquals("1.3 min missing (all-day channel)", words(78))
+    }
+
+    @Test
     fun aFirstSyncAndASyncWithNoRecordsSaySo() {
         val first = Continuity(ContinuityKind.FIRST_SYNC, null)
         val none = Continuity(ContinuityKind.NO_RECORDS, null)
