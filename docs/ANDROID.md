@@ -354,7 +354,10 @@ history channels — and saves it. With **Disconnect after syncing** on (the def
 connected while the app is open (that is what lets Today's heart rate go live) and the connection
 closes once you leave the app, after any sync that is running. So you can sync once a day, or every
 few days, without keeping the ring connected. The card then shows when you last synced, what is stored on the phone (date
-range, nights, last night's sleep) and the last sync's result.
+range, nights, last night's sleep) and the last sync's result. From the next release the last night
+reads "Asleep 7 h 21 m · est. 23:41 → 07:02": the time actually asleep, then an estimated window.
+Sleep is always an estimate from the ring's readings; from the next release a still, calm evening
+before the ring starts measuring sleep is no longer counted as sleep.
 
 - **When it syncs by itself.** Each time the ring connects (opening the app reconnects it), unless
   the last complete sync was under 5 minutes ago — but not during your night: the app learns your
@@ -419,9 +422,11 @@ and **Write to Health Connect now** writes at once. The card shows when it last 
 records ("Written this sync"); amber names types you did not allow ("Not allowed: …", with
 **Change in Health Connect**) or whose write failed ("Could not write …", retried on the next
 sync); "Catching up" means Health Connect asked the app to slow down and the rest follows on the
-next sync. If you allowed nothing, the card offers **Open Health Connect settings**. "Health
-Connect is not available" means Android reports it missing or disabled, or the app is in a work
-profile or Private Space. Writing the same data again never makes duplicates. What goes where:
+next sync. If you allowed nothing, the card offers **Open Health Connect settings**. Health
+Connect is unavailable when Android reports it missing or disabled. It may also be unavailable in a GrapheneOS private space or another profile that has no Health
+Connect of its own. From the next release the card then says "Health Connect isn't available here",
+explains that, offers no button and suggests installing OpenCircuit in your main profile (0.4.0 says
+only "Health Connect is not available"). Writing the same data again never makes duplicates. What goes where:
 [`HEALTH_CONNECT_MAPPING.md`](HEALTH_CONNECT_MAPPING.md).
 
 Health Connect can also ask why OpenCircuit wants these permissions. The app answers with one
@@ -442,9 +447,14 @@ request. **Last sync continuity** says whether the last sync's records joined th
 gap since last sync", or how long is missing on which channel), and **Ring capacity** what the syncs
 so far say about how much the ring keeps (a lower bound, whether it overwrites its oldest records
 or stops when full, or why it cannot tell yet). Under **Show all**, **Storage** shows how much space
-the app's data takes on the phone and how many readings it holds, since every reading is kept. The
+the app's data takes on the phone and how many readings it holds, since every reading is kept. **Copy connection details** always carries a real
+Storage count from the next release: it counts first, and the row reads "counting…" or "couldn't
+count the store (reason)" if it cannot. The
 **Sync log** lists the last syncs, newest
-first, with what each channel did. **Copy connection details** puts the text on the clipboard with
+first, with what each channel did. A single record the ring did not send reads "1 record (2 min 30 s)
+not sent by the ring" rather than a time "missing" (next release). With **Disconnect after syncing**
+on, a **Closed on leaving** row shows when the app closed the link after you left, and the link stays
+closed for as long as you are away (next release). **Copy connection details** puts the text on the clipboard with
 the ring's address and name masked, so it is safe to paste into a bug report.
 
 **Privacy.** The app has no internet permission and sends nothing anywhere. Its data is excluded

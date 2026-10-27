@@ -1,6 +1,8 @@
 # OpenCircuit for Android — questions and answers
 
-Last updated: the code after 0.3.0, heading for 0.4.0 — 2026-10-22
+Last updated: released 0.4.0, plus fixes merged since that are in the next release — 2026-10-27
+
+Items marked "next release" below are in the code but not in the 0.4.0 APK.
 
 Not affiliated with RingConn · not a medical device · no account, no cloud
 
@@ -27,6 +29,13 @@ the details of each screen, see [`ANDROID.md`](ANDROID.md).
 | Can | Write to Health Connect on the phone (from 0.3.0): heart rate, resting heart rate, HRV, blood oxygen, breathing, skin temperature, steps, distance, active calories, basal metabolic rate and sleep, after every sync and on "Write to Health Connect now" — from 0.4.0 only once you turn on "Send to Health Connect" in Settings (it is off until you do) |
 | Can | Write again without duplicates, skip types you did not allow, and retry a failed type on the next sync |
 | Can | Keep what the ring and Measure find live — steps, skin temperature, a Measure's settled heart rate or last SpO₂ — on the phone as they arrive, so closing the app does not lose them, and write them to Health Connect while "Send to Health Connect" is on |
+| Can | Say why Health Connect can't connect when the app is in a private space or another profile without its own Health Connect, instead of showing a dead button (next release) |
+| Can | Show a real Storage count in Copy connection details every time, or say "counting…" or "couldn't count the store (reason)" (next release) |
+| Can | Keep the link closed for as long as you are away when "Disconnect after syncing" is on, and show when it closed under "Closed on leaving" (next release) |
+| Can | Show the Ring tab's last night as "Asleep 7 h 21 m · est. 23:41 → 07:02": time asleep, and an estimated window (next release) |
+| Can't yet | Show bed and wake times on Today, a 1-day view or a dark theme: none exist yet |
+| Can't yet | Use Health Connect inside a GrapheneOS private space; Health Connect may be unavailable there, and the card says so. Install OpenCircuit in your main profile |
+| Can't yet | Tell sleep exactly: sleep and its window are estimates from the ring's readings |
 | Can't yet | Sync in the background. Keep the app open while it syncs; leaving it pauses the sync until you come back |
 | Can't yet | Record steps or skin temperature while the ring is disconnected. They are only recorded (and written to Health Connect) while connected |
 | Can't yet | Write skin temperature on a phone whose Health Connect does not offer it (Android 14). The card says "Not supported on this phone" |
@@ -160,6 +169,20 @@ you are.
 
 **Why does a tile say "Learning your usual"?** Each tile compares a value with your own usual range,
 which needs a few days of readings first. Until then the tile counts the days it has.
+
+**The Health Connect card says "isn't available here". Why?** Android says Health Connect can't be
+used by this profile, which happens when OpenCircuit is installed in a private space or another
+profile that has no Health Connect of its own (this wording is in the next release; 0.4.0 says only
+that Health Connect is not available). Install OpenCircuit in your main profile, or check that Health
+Connect is installed and enabled for the profile. Your readings stay safe in the app either way.
+
+**What does the sync log mean by "1 record not sent by the ring"?** The ring skipped a single
+record (one 2½-minute stretch) between two syncs, so the app names that rather than "2 min
+missing". Longer gaps still read as the time missing. (Next release.)
+
+**Why does a still, calm evening not count as sleep?** Before the ring starts measuring sleep, a
+quiet evening on the sofa can look like sleep. The app no longer counts it. Sleep stays an estimate
+(next release).
 
 **Where is my data?** Only on your phone, in the app's own storage. It is excluded from cloud
 backup and device-to-device transfer. Every reading from the ring is kept for good: nothing is
