@@ -101,6 +101,15 @@ class ConnectionDetailsSyncLogTest {
     }
 
     @Test
+    fun theSingleRecordBandIsExactlyNinetyToTwoHundredTenSeconds() {
+        fun words(seconds: Long) = rows(listOf(entry(sleep = Continuity(ContinuityKind.GAP, seconds))))["Last sync continuity"]
+        assertEquals("1.5 min missing (sleep channel)", words(89), "one second under the band is a plain gap")
+        assertEquals("1 record (2.5 min) not sent by the ring (sleep channel)", words(90))
+        assertEquals("1 record (2.5 min) not sent by the ring (sleep channel)", words(210))
+        assertEquals("3.5 min missing (sleep channel)", words(211), "one second over the band is a plain gap")
+    }
+
+    @Test
     fun aMultiEpochGapIsNeverUnderStated() {
         fun words(seconds: Long) = rows(listOf(entry(allDay = Continuity(ContinuityKind.GAP, seconds))))["Last sync continuity"]
         assertEquals("5 min missing (all-day channel)", words(300))

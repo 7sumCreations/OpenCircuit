@@ -40,6 +40,22 @@ class StorageVisibilityTest {
     }
 
     @Test
+    fun aFailureIsShownEvenWhenAnEarlierCountIsStillHeld() {
+        val empty = io.github.opencircuit.store.StoreFootprint(
+            rowsPerTable = linkedMapOf("stored_sample" to 0L),
+            samplesPerKind = emptyMap(),
+            firstSample = null,
+            lastSample = null,
+        )
+        val earlier = io.github.opencircuit.app.details.StorageReport(fileBytes = 4_096L, footprint = empty)
+        assertEquals(
+            "couldn't count the store (IllegalStateException)",
+            row(DetailsInput(storage = earlier, storageAsked = true, storageFailure = "IllegalStateException")),
+            "the latest failure outranks an older count",
+        )
+    }
+
+    @Test
     fun aFailedCountRendersItsKindOnly() {
         assertEquals(
             "couldn't count the store (IllegalStateException)",
