@@ -12,7 +12,7 @@ import io.github.opencircuit.app.details.ConnectionDetailsPresenter
 import io.github.opencircuit.app.details.ConnectionDetailsUi
 import io.github.opencircuit.app.details.DetailsInput
 import io.github.opencircuit.app.details.DetailsSources
-import io.github.opencircuit.app.details.StorageReport
+import io.github.opencircuit.app.details.StorageOutcome
 import io.github.opencircuit.app.live.LiveMeasureState
 import io.github.opencircuit.app.live.MeasureUi
 import io.github.opencircuit.app.live.measureUi
@@ -156,14 +156,20 @@ class RingViewModel(
         // The Storage line starts "not available"; the store is counted only while Connection details
         // is expanded (the counts read whole tables), and the last count stays when it collapses.
         val storageSource = details.storage
-        val storage: Flow<StorageReport?> = if (storageSource == null) {
+        val storage: Flow<StorageOutcome?> = if (storageSource == null) {
             flowOf(null)
         } else {
-            storageWanted.flatMapLatest { wanted -> if (wanted) storageSource else emptyFlow() }.onStart<StorageReport?> { emit(null) }
+            storageWanted.flatMapLatest { wanted -> if (wanted) storageSource else emptyFlow() }.onStart<StorageOutcome?> { emit(null) }
         }
+        // A count replaces an earlier failure and a failure an earlier count; the row shows the latest.
         val detailsInput: Flow<DetailsInput> =
-            combine(sessionDetails, details.pairingOutcome, details.scanMatch ?: flowOf(null), storage) { input, pairing, scan, stored ->
-                input.copy(pairing = pairing, scan = scan, scanKept = scanKept, storage = stored)
+            combine(sessionDetails, details.pairingOutcome, details.scanMatch ?: flowOf(null), storage, storageWanted) { input, pairing, scan, stored, asked ->
+                input.copy(
+                    pairing = pairing, scan = scan, scanKept = scanKept,
+                    storage = (stored as? StorageOutcome.Counted)?.report,
+                    storageFailure = (stored as? StorageOutcome.Failed)?.reason,
+                    storageAsked = asked && storageSource != null,
+                )
             }
 
         val linkParts: Flow<LinkParts> = current.flatMapLatest { session ->

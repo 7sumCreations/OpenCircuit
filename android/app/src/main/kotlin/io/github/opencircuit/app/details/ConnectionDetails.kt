@@ -49,7 +49,7 @@ data class DetailsSources(
     /** `(scanner as? ScanDiagnostics)?.lastMatch`, or null when the scanner keeps none. */
     val scanMatch: StateFlow<ScanDiagnostic?>? = null,
     /** The store's size and counts, read again as readings are written ([StorageSource]); null: no store. */
-    val storage: Flow<StorageReport>? = null,
+    val storage: Flow<StorageOutcome>? = null,
 )
 
 /** One moment's inputs to the card. Null means the surface is absent ("not available"). */
@@ -76,6 +76,10 @@ data class DetailsInput(
     val zone: ZoneId = ZoneOffset.UTC,
     /** The store's size and counts; null before the first read or with no store. */
     val storage: StorageReport? = null,
+    /** True while the card is expanded, so a missing count is "counting…" rather than "not available". */
+    val storageAsked: Boolean = false,
+    /** The kind (an exception class name, never a message) of the failure that kept the last count from being made. */
+    val storageFailure: String? = null,
 )
 
 /**
@@ -150,8 +154,16 @@ object ConnectionDetailsPresenter {
             DetailRow("Last sync continuity", input.syncLog?.let(SyncLogLines::continuity) ?: NOT_AVAILABLE),
             DetailRow("Ring capacity", input.syncLog?.let(SyncLogLines::capacity) ?: NOT_AVAILABLE),
             DetailRow("Auto-sync skipped", input.autoSyncSkips?.let { autoSyncSkips(it, input.zone) } ?: NOT_AVAILABLE),
-            DetailRow("Storage", input.storage?.let { StorageLine.value(it, input.zone) } ?: NOT_AVAILABLE),
+            DetailRow("Storage", storage(input)),
         )
+    }
+
+    /** The Storage row: the latest failure's kind, else the count, else "counting…" once asked, else "not available". */
+    private fun storage(input: DetailsInput): String = when {
+        input.storageFailure != null -> "couldn't count the store (${input.storageFailure})"
+        input.storage != null -> StorageLine.value(input.storage, input.zone)
+        input.storageAsked -> "counting…"
+        else -> NOT_AVAILABLE
     }
 
     /** The newest [SKIPS_SHOWN] skips, newest first: when, which sync, why, and whether the link was closed. */

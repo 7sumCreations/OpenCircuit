@@ -250,7 +250,7 @@ class AppContainer(context: Context) {
         DetailsSources(
             pairingOutcome = companionPairing.lastOutcome,
             scanMatch = (ringScanner as? ScanDiagnostics)?.lastMatch,
-            storage = StorageSource({ database.await() }, fileBytes = { storeFileBytes(databaseFile) }, log = log).reports(),
+            storage = StorageSource({ database.await() }, fileBytes = { storeFileBytes(databaseFile) }, log = log).outcomes(),
         )
     }
 

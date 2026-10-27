@@ -25,6 +25,14 @@ import kotlin.time.Duration.Companion.seconds
 /** What the store holds and how big it is on disk; [fileBytes] is null when the size could not be read. */
 data class StorageReport(val fileBytes: Long?, val footprint: StoreFootprint)
 
+/** One step of the Storage line's watch: a count, or the kind of failure that kept one from being made. */
+sealed interface StorageOutcome {
+    data class Counted(val report: StorageReport) : StorageOutcome
+
+    /** [reason] is an exception class name only, never a message: it may be shown and copied. */
+    data class Failed(val reason: String) : StorageOutcome
+}
+
 /**
  * The size of the store on disk: the database file plus its write-ahead log, which holds the
  * newest writes until a checkpoint folds them in (the shared-memory index is not data). Null when
@@ -40,9 +48,9 @@ fun storeFileBytes(database: File): Long? {
  * Connection details' Storage line: read at once, then again after readings are written — at most
  * once per [every], however steadily they keep coming (a sync's commits, a live measure's
  * readings), so the line moves on during the growth it exists to show while the whole-table counts
- * never run back to back. A read that fails is logged (its kind only) and skipped; the line keeps
- * its last value and the next change tries again. A watch that fails ends quietly: the Ring screen
- * it feeds must never stop for a diagnostics line.
+ * never run back to back. A read that fails is logged (its kind only) and reported as a failure
+ * ([outcomes]); the next change tries again. A watch that fails reports its kind and ends: the Ring
+ * screen it feeds must never stop for a diagnostics line.
  */
 class StorageSource(
     private val database: suspend () -> StoreDatabase,
@@ -52,19 +60,29 @@ class StorageSource(
     private val log: (String) -> Unit = {},
 ) {
     fun reports(): Flow<StorageReport> = flow {
+        outcomes().collect { if (it is StorageOutcome.Counted) emit(it.report) }
+    }
+
+    /** [reports] plus the failures: a count that could not be made says its kind, so the line can show why. */
+    fun outcomes(): Flow<StorageOutcome> = flow {
         TodayRepository.storeChanges(database).conflate().collect {
-            read()?.let { emit(it) }
+            emit(read())
             delay(every)
         }
-    }.catch { e -> log("Storage line: the store could not be watched (${e::class.java.simpleName})") }
+    }.catch { e ->
+        val kind = e::class.java.simpleName
+        log("Storage line: the store could not be watched ($kind)")
+        emit(StorageOutcome.Failed(kind))
+    }
 
-    private suspend fun read(): StorageReport? = try {
-        withContext(io) { StorageReport(fileBytes(), StoreFootprints(database()).read()) }
+    private suspend fun read(): StorageOutcome = try {
+        withContext(io) { StorageOutcome.Counted(StorageReport(fileBytes(), StoreFootprints(database()).read())) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        log("Storage line: the store could not be counted (${e::class.java.simpleName})")
-        null
+        val kind = e::class.java.simpleName
+        log("Storage line: the store could not be counted ($kind)")
+        StorageOutcome.Failed(kind)
     }
 
     companion object {

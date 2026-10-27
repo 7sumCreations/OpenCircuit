@@ -164,7 +164,7 @@ class StorageLineTest {
     fun theStoreIsCountedOnlyWhileConnectionDetailsIsExpandedAndTheLastCountStays() = runTest {
         var reads = 0
         val report = StorageReport(fileBytes = 4_096L, footprint = footprint)
-        val counted = kotlinx.coroutines.flow.flow { reads++; emit(report) }
+        val counted = kotlinx.coroutines.flow.flow { reads++; emit(io.github.opencircuit.app.details.StorageOutcome.Counted(report)) }
         val vm = RingViewModel(null, "Ring", backgroundScope, details = DetailsSources(storage = counted), clockTicks = kotlinx.coroutines.flow.flowOf(Unit))
         runCurrent()
         fun row() = vm.uiState.value.details.rows.single { it.label == "Storage" }.value
