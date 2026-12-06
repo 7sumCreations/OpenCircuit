@@ -11,6 +11,6 @@ data class StageTones(val awake: Int, val rem: Int, val light: Int, val deep: In
  * `StageHuesContrastTest`; every chart row and legend entry also carries its stage's name.
  */
 object StageHues {
-    val LIGHT: StageTones = StageTones(awake = 0xFFC2711F.toInt(), rem = 0xFF9C3FB0.toInt(), light = 0xFF1E8579.toInt(), deep = 0xFF2B3A8F.toInt())
-    val DARK: StageTones = StageTones(awake = 0xFFE08A3C.toInt(), rem = 0xFFE08AD8.toInt(), light = 0xFF3FC0B0.toInt(), deep = 0xFF5B6CFF.toInt())
+    val LIGHT: StageTones = StageTones(awake = 0xFFC27405.toInt(), rem = 0xFF684182.toInt(), light = 0xFF11957C.toInt(), deep = 0xFF2D6FBE.toInt())
+    val DARK: StageTones = StageTones(awake = 0xFFC87A15.toInt(), rem = 0xFF8861A4.toInt(), light = 0xFF079279.toInt(), deep = 0xFF3186E9.toInt())
 }

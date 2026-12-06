@@ -76,6 +76,18 @@ class StageHuesContrastTest {
         assertTrue(failures("dark", twin, Palette.DARK).any { it.contains("REM vs deep") })
     }
 
+    /**
+     * The exact values the palette validator passed (its all-checks-pass result against the page,
+     * card and tonal surfaces of both modes, every pair, colour-vision simulation included). Typed
+     * here so a drift in the constants is a test failure, not a quiet change.
+     */
+    @Test
+    fun theHuesAreExactlyTheOnesThePaletteValidatorPassed() {
+        fun hex(c: Int) = "%06X".format(java.util.Locale.ROOT, c and 0xFFFFFF)
+        assertEquals(listOf("C27405", "684182", "11957C", "2D6FBE"), StageHues.LIGHT.all.map { hex(it.second) })
+        assertEquals(listOf("C87A15", "8861A4", "079279", "3186E9"), StageHues.DARK.all.map { hex(it.second) })
+    }
+
     @Test
     fun theHuesAreTheOnesTheDesignNamedAwakeOrangeRemPurpleLightTealDeepIndigo() {
         // Typed literals, not read back from the constants: orange has red above green above blue,
