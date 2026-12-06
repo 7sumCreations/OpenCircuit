@@ -31,6 +31,9 @@ import androidx.compose.ui.test.performScrollToNode
 import org.junit.Assert.assertEquals
 import io.github.opencircuit.app.sleep.SLEEP_WINDOW_TAG
 import io.github.opencircuit.app.sleep.sleepEditChipTag
+import io.github.opencircuit.store.StoreFactory
+import io.github.opencircuit.store.open
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,9 +43,14 @@ import org.junit.runner.RunWith
 
 /**
  * An edit of the newest night the debug build's demo ring stores, end to end through the real app:
- * the Sleep tab opens its edit sheet, the wake time is moved by typing a new minute, Save closes
- * the sheet, and the night then carries its Edited tag. Nothing leaves the device: the Send to
- * Health Connect switch is off on a fresh install, so the edit is queued, not written.
+ * the Sleep tab opens its edit sheet, the wake is moved an hour earlier from the dial, Save closes
+ * the sheet, the night then carries its Edited tag, and Today's sleep tile names the same range.
+ * Nothing leaves the device: the Send to Health Connect switch is off on a fresh install, so the
+ * edit is queued, not written.
+ *
+ * The device's database outlives a test and an edit has no undo, so the teardown empties the store
+ * (the next demo-ring class syncs its own nights at launch); left edited, the demo night made the
+ * Today trend test miss its five-second wait for a tile.
  */
 @RunWith(AndroidJUnit4::class)
 class SleepEditOnDemoRingTest {
@@ -72,6 +80,17 @@ class SleepEditOnDemoRingTest {
     fun stopTheSession() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.ringSessions.stopReconnecting() }
         check(app.container.appPrefs.setDisconnectAfterSync(disconnectAfterSyncWas)) { "could not restore the switch" }
+        // The device's database outlives this test and an edit has no undo: empty it from a second
+        // handle so the next demo-ring class starts from the same store a fresh install has (each
+        // such class syncs its own nights at launch).
+        runBlocking {
+            val db = StoreFactory.open(app)
+            try {
+                db.clearAllTables()
+            } finally {
+                db.close()
+            }
+        }
     }
 
     private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
