@@ -4,6 +4,7 @@ import io.github.opencircuit.ringkit.DateInterval
 import io.github.opencircuit.ringkit.HRSample
 import io.github.opencircuit.ringkit.MetricKind
 import io.github.opencircuit.ringkit.QuantitySample
+import io.github.opencircuit.ringkit.SleepEdit
 import io.github.opencircuit.ringkit.SleepStaging
 import io.github.opencircuit.ringkit.StepWindow
 import kotlinx.coroutines.runBlocking
@@ -120,6 +121,55 @@ class DayActivityInputsTest {
 
             assertEquals(listOf(HRSample(66, at("2026-10-25T23:30:00Z"))), inputs.heartRate, "local 23:30 on the 25-hour day is in it")
             assertEquals(DateInterval(at("2026-10-24T16:00:00Z"), at("2026-10-24T23:00:00Z")), inputs.sleepWindow)
+        }
+    }
+
+    /**
+     * The wearer's edit is the truth: a night they edited is read with the bedtime and wake they set,
+     * not the ring's recorded ones, so Today, the daily energy written to Health Connect and the
+     * readiness series price the day the way the Sleep tab shows it.
+     */
+    @Test
+    fun anEditedNightIsReadWithTheTimesTheWearerSet() = runBlocking<Unit> {
+        withInMemoryStore { db ->
+            val store = LocalStore(db)
+            night(db, "2026-10-19T23:00:00Z", "2026-10-19T21:30:00Z", "2026-10-20T05:45:00Z")
+            check(
+                SleepStore(db).applySleepEdit(
+                    night = at("2026-10-19T23:00:00Z"),
+                    times = SleepEdit.Times(at("2026-10-19T22:15:00Z"), at("2026-10-19T22:40:00Z"), at("2026-10-20T04:30:00Z")),
+                    summary = staging, now = now, zone = london,
+                ),
+            )
+
+            assertEquals(
+                DateInterval(at("2026-10-19T22:15:00Z"), at("2026-10-20T04:30:00Z")),
+                store.dayActivityInputs(LocalDate.of(2026, 10, 20), london).sleepWindow,
+                "the edited bedtime and wake, not the recorded 21:30 to 05:45",
+            )
+        }
+    }
+
+    /** Which day an edited night belongs to follows the wake the wearer set, not the recorded one. */
+    @Test
+    fun anEditMovingTheWakePastMidnightMovesTheNightToTheNextDay() = runBlocking<Unit> {
+        withInMemoryStore { db ->
+            val store = LocalStore(db)
+            // Recorded: 18:00 to 22:30 local (BST) on the 19th; edited to wake at 00:30 local on the 20th.
+            night(db, "2026-10-19T23:00:00Z", "2026-10-19T17:00:00Z", "2026-10-19T21:30:00Z")
+            check(
+                SleepStore(db).applySleepEdit(
+                    night = at("2026-10-19T23:00:00Z"),
+                    times = SleepEdit.Times(at("2026-10-19T17:00:00Z"), at("2026-10-19T17:20:00Z"), at("2026-10-19T23:30:00Z")),
+                    summary = staging, now = now, zone = london,
+                ),
+            )
+
+            assertNull(store.dayActivityInputs(LocalDate.of(2026, 10, 19), london).sleepWindow, "no longer ends on the 19th")
+            assertEquals(
+                DateInterval(at("2026-10-19T17:00:00Z"), at("2026-10-19T23:30:00Z")),
+                store.dayActivityInputs(LocalDate.of(2026, 10, 20), london).sleepWindow,
+            )
         }
     }
 
