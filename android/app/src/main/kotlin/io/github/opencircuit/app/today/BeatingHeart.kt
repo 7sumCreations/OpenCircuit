@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.InfiniteAnimationPolicy
+import kotlin.coroutines.coroutineContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import io.github.opencircuit.app.ui.LocalTones
@@ -41,7 +43,7 @@ internal fun BeatingHeart(bpm: Int?, animate: Boolean) {
     val beating = bpm != null && animate
     if (beating) {
         LaunchedEffect(Unit) {
-            while (true) withFrameNanos { seconds = it / NANOS_PER_SECOND }
+            while (true) seconds = nextFrameSeconds()
         }
     }
     val grown = HeroHeart.scale(bpm, animate, seconds).toFloat()
@@ -53,6 +55,17 @@ internal fun BeatingHeart(bpm: Int?, animate: Boolean) {
             translate(-HEART_BOX / 2f, -HEART_BOX / 2f)
         }) { drawPath(path, colour) }
     }
+}
+
+/**
+ * The next frame's time in seconds, asked through the infinite-animation policy: a UI test's clock is
+ * not held busy by a beat that never ends (the policy cancels it there), and on a phone it is simply
+ * the next frame.
+ */
+private suspend fun nextFrameSeconds(): Double {
+    val frame: suspend () -> Long = { withFrameNanos { it } }
+    val nanos = coroutineContext[InfiniteAnimationPolicy]?.onInfiniteOperation(frame) ?: frame()
+    return nanos / NANOS_PER_SECOND
 }
 
 private const val HEART_BOX = 24f

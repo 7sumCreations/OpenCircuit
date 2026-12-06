@@ -6,8 +6,14 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import io.github.opencircuit.app.today.TODAY_DETAIL_TAG
+import io.github.opencircuit.app.today.TODAY_LIST_TAG
 import io.github.opencircuit.app.today.TodayTile
 import io.github.opencircuit.app.today.todayTileTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -101,6 +107,10 @@ class TodayTracerOnDemoRingTest {
     @Test
     fun aTilesTrendSurvivesRecreationAndBackClosesItBeforeLeavingToday() {
         val tile = todayTileTag(TodayTile.Metric.HEART_RATE)
+        // Goals sit above the tiles, so the tile is not composed until the list is scrolled to it.
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithTag(TODAY_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+        // Neighbouring days keep empty pages of their own: the list to scroll is the one on screen.
+        compose.onAllNodesWithTag(TODAY_LIST_TAG).filter(SemanticsMatcher("has a size") { it.size.width > 0 }).onFirst().performScrollToNode(hasTestTag(tile))
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithTag(tile).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(tile).performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithTag(TODAY_DETAIL_TAG).fetchSemanticsNodes().isNotEmpty() }

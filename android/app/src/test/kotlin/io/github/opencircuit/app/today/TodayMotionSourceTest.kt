@@ -24,7 +24,8 @@ class TodayMotionSourceTest {
     fun oneInfiniteAnimationOnTodayAndOnlyWhenAnimationIsOn() {
         // The one never-ending animation is the beating heart's frame loop, in its own file.
         assertEquals(0, Regex("""rememberInfiniteTransition\(|infiniteRepeatable\(""").findAll(screen).count(), "no other never-ending animation on the screen")
-        assertEquals(1, Regex("""while \(true\) withFrameNanos""").findAll(heart).count(), "one never-ending animation")
+        assertEquals(1, Regex("""while \(true\) seconds = nextFrameSeconds\(\)""").findAll(heart).count(), "one never-ending animation")
+        assertTrue("InfiniteAnimationPolicy" in heart, "asked through the policy, so a test clock is not held busy")
         assertTrue(Regex("""val beating = bpm != null && animate\s+if \(beating\) \{\s*LaunchedEffect""").containsMatchIn(heart), "started only with a bpm and when animate is on")
         assertTrue("HeroHeart.shown(state)" in screen, "the heart is composed only while heart rate is live")
         assertEquals(0, Regex("""\bspring\(|\btween\(""").findAll(screen).count(), "springs come from the shared tokens")

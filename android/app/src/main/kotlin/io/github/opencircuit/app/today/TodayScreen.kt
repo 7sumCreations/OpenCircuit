@@ -410,7 +410,8 @@ private fun OrderRow(
             }
             Switch(
                 checked = shown,
-                onCheckedChange = onShown,
+                // The hero's switch is on and disabled: it still reads as a switch that is on.
+                onCheckedChange = onShown ?: {},
                 enabled = onShown != null,
                 modifier = Modifier.testTag(todayShowTag(tag.removePrefix("today.order."))).semantics { contentDescription = "Show $name" },
             )

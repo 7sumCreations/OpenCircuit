@@ -96,6 +96,8 @@ class TileDetailRenderTest {
     @Test
     fun aTileTapAsksForItsTrend() {
         val actions = show(state(null))
+        // Goals now sit above the tiles, so the tile is off screen (not yet composed) until the list is scrolled to it.
+        compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasTestTag(todayTileTag(TodayTile.Metric.HRV)))
         compose.onNodeWithTag(todayTileTag(TodayTile.Metric.HRV)).performScrollTo().performClick()
         assertEquals(listOf<TodayAction>(TodayAction.OpenDetail(TodayTile.Metric.HRV)), actions)
     }
