@@ -4,6 +4,7 @@ import io.github.opencircuit.app.ui.charts.TrendGeometry
 import io.github.opencircuit.health.EnergyProfile
 import io.github.opencircuit.ringkit.BaselineTrend
 import io.github.opencircuit.ringkit.GoalHistory
+import io.github.opencircuit.ringkit.SleepEdit
 import io.github.opencircuit.ringkit.SwiftFormat
 import io.github.opencircuit.ringkit.TemperatureUnit
 import io.github.opencircuit.ringkit.TodaySynthesis
@@ -38,6 +39,10 @@ data class TileUi(
     val extra: String?,
     val chart: TrendGeometry,
     val description: String,
+    /** The sleep tile's in-bed range ("22:00 → 06:00") for the night its number is for; null elsewhere and when the night has no usable window. */
+    val window: String? = null,
+    /** The sleep tile's night as the Sleep tab keys it (its wake day): the night the tile shows, which on today is not always today. Null elsewhere and with no night. */
+    val openDay: LocalDate? = null,
 )
 
 /** One readiness factor's bar: its name and its 0–100 sub-score. */
@@ -148,7 +153,7 @@ object TodayDashboard {
             null
         }
         val pastDay = if (isToday) null else pastDayHero(trends, day, zone)
-        return DashboardUi(tiles.map { tileUi(it, now, zone) }, readiness, synthesis, dateLine(day), pastDay, day, dayActivity.calories, dayActivity.goals)
+        return DashboardUi(tiles.map { tileUi(it, now, zone, trends) }, readiness, synthesis, dateLine(day), pastDay, day, dayActivity.calories, dayActivity.goals)
     }
 
     /** "Wednesday 30 September". */
@@ -179,7 +184,23 @@ object TodayDashboard {
         )
     }
 
-    private fun tileUi(tile: TodayTile, now: Instant, zone: ZoneId): TileUi = TileUi(
+    /** The in-bed range of the night [tile]'s number is for, "22:00 → 06:00"; null for any other tile or a night with no usable window. */
+    private fun sleepWindow(tile: TodayTile, trends: TodayTrends, zone: ZoneId): String? {
+        if (tile.metric != TodayTile.Metric.SLEEP) return null
+        val valueDay = tile.valueDate?.let { LocalDate.ofInstant(it, zone) } ?: return null
+        val night = trends.nights.firstOrNull { LocalDate.ofInstant(it.night, zone) == valueDay } ?: return null
+        if (!night.inBedStart.isAfter(SleepEdit.DISTANT_PAST) || !night.inBedEnd.isAfter(night.inBedStart)) return null
+        val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone)
+        return "${clock.format(night.inBedStart)} → ${clock.format(night.inBedEnd)}"
+    }
+
+    private fun tileUi(tile: TodayTile, now: Instant, zone: ZoneId, trends: TodayTrends): TileUi {
+        val window = sleepWindow(tile, trends, zone)
+        val openDay = if (tile.metric == TodayTile.Metric.SLEEP) tile.valueDate?.let { LocalDate.ofInstant(it, zone) } else null
+        return tileUi(tile, now, zone, window, openDay)
+    }
+
+    private fun tileUi(tile: TodayTile, now: Instant, zone: ZoneId, window: String?, openDay: LocalDate? = null): TileUi = TileUi(
         metric = tile.metric,
         title = tile.title,
         value = tile.valueText,
@@ -198,7 +219,12 @@ object TodayDashboard {
         extra = tile.extra,
         chart = TrendGeometry.of(tile.values, tile.trend?.usualRange),
         // A tap opens the tile's trend: said, as the tile's last words.
-        description = tile.accessibilityLabel(now, zone) + ". Opens trend.",
+        description = tile.accessibilityLabel(now, zone) +
+            (window?.let { ". In bed ${it.replace(" → ", " to ")}" } ?: "") +
+            // A sleep tile with a night opens that night on the Sleep tab; every other tile (and an empty sleep tile) opens its trend.
+            (if (openDay != null) ". Opens that night in Sleep." else ". Opens trend."),
+        window = window,
+        openDay = openDay,
     )
 
     /** The readiness card for the night keyed on [dayStart], and what it reports to the synthesis line. */
@@ -242,14 +268,14 @@ object TodayDashboard {
         return ui to ReadinessReport(TodaySynthesis.Readiness.Scored(result.score, result.tier, result.factors.size), asleep)
     }
 
-    private fun tierWord(tier: WellnessBalance.Tier): String = when (tier) {
+    internal fun tierWord(tier: WellnessBalance.Tier): String = when (tier) {
         WellnessBalance.Tier.EXCELLENT -> "Excellent"
         WellnessBalance.Tier.GOOD -> "Good"
         WellnessBalance.Tier.NEEDS_IMPROVEMENT -> "Needs improvement"
     }
 
     /** A shape per tier, so the tier never rests on colour alone: a check, a level line, an alert. */
-    private fun glyph(tier: WellnessBalance.Tier): String = when (tier) {
+    internal fun glyph(tier: WellnessBalance.Tier): String = when (tier) {
         WellnessBalance.Tier.EXCELLENT -> "✓"
         WellnessBalance.Tier.GOOD -> "–"
         WellnessBalance.Tier.NEEDS_IMPROVEMENT -> "!"
@@ -260,7 +286,7 @@ object TodayDashboard {
      * stores any (it has no goals screen yet, so every key reads as unset and upstream's defaults
      * answer, `GoalDefaults`).
      */
-    private val GOALS: GoalHistory.Goals = GoalHistory.Goals.fromDefaults { null }
+    internal val GOALS: GoalHistory.Goals = GoalHistory.Goals.fromDefaults { null }
 
     private val DATE_LINE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
     private val SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)

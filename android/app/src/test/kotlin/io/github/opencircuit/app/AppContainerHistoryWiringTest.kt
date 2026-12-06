@@ -19,7 +19,10 @@ class AppContainerHistoryWiringTest {
     fun everySessionIsBuiltWithTheHistoryOverTheAppsOneDatabase() {
         val sessionBuilds = Regex("""RingSessionController\(""").findAll(source).count()
         assertEquals(1, sessionBuilds, "one place builds sessions")
-        assertTrue("RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible)" in source)
+        assertTrue("RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible, onLiveHeld = ::recordHeartRateHeld)" in source)
+        // The hold the wearer's Stop makes reaches Connection details, and Connection details reads that log.
+        assertTrue("private fun recordHeartRateHeld() = recordLiveEvent(LiveEventKind.HEART_RATE_HELD)" in source)
+        assertTrue("liveEvents = liveEventLog.all," in source)
         assertEquals(1, Regex("""StoreFactory\.open\(context\.applicationContext\)""").findAll(source).count(), "one database")
         assertTrue("database = { database.await() }" in source)
         // The switch acts only once the app is not in front (the rule is SyncLifecycle's, tested on its own).

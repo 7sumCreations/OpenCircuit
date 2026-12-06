@@ -49,4 +49,20 @@ class OnboardingHealthConnectCopyTest {
         assertTrue("Today is open" in today && "daytime" in today, "live heart rate is daytime and only while Today is open: $today")
         assertFalse(Regex("\\d+ ?(bpm|%)").containsMatchIn(today), "no health values in the copy: $today")
     }
+
+    @Test
+    fun welcomePageIntroducesTheSleepTabAndTheNewTodayAndSettingsControls() {
+        val welcome = OnboardingPages.all.first().paragraphs
+        val sleep = welcome.single { it.startsWith("The Sleep tab") }
+        for (word in listOf("night", "stages", "Edit night", "nap", "rate")) {
+            assertTrue(word in sleep, "Sleep line names '$word': $sleep")
+        }
+        val controls = welcome.single { "Measure heart rate" in it }
+        for (word in listOf("Edit dashboard", "Appearance", "dark")) {
+            assertTrue(word in controls, "controls line names '$word': $controls")
+        }
+        for (line in listOf(sleep, controls)) {
+            assertFalse(Regex("\\d+ ?(bpm|%)").containsMatchIn(line), "no health values in the copy: $line")
+        }
+    }
 }

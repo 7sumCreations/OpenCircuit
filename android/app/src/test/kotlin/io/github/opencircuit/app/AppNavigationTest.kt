@@ -9,20 +9,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * After onboarding the app has three tabs, Today first, each labelled; back from Ring or Settings
- * returns to Today, back on Today leaves the app (Android's own back), and the ring session runs
- * whichever tab is open — only onboarding comes before it.
+ * After onboarding the app has four tabs, Today first and Sleep second, each labelled; back from
+ * Sleep, Ring or Settings returns to Today, back on Today leaves the app (Android's own back), and
+ * the ring session runs whichever tab is open — only onboarding comes before it.
  */
 class AppNavigationTest {
 
     @Test
-    fun theBarHoldsTodayRingAndSettingsInThatOrderWithTheirLabels() {
-        assertEquals(listOf(Destination.Today, Destination.Ring, Destination.Settings), AppNavigation.tabs)
-        assertEquals(listOf("Today", "Ring", "Settings"), AppNavigation.tabs.map(AppNavigation::label))
+    fun theBarHoldsTodaySleepRingAndSettingsInThatOrderWithTheirLabels() {
+        assertEquals(listOf(Destination.Today, Destination.Sleep, Destination.Ring, Destination.Settings), AppNavigation.tabs)
+        assertEquals(listOf("Today", "Sleep", "Ring", "Settings"), AppNavigation.tabs.map(AppNavigation::label))
     }
 
     @Test
-    fun backFromRingOrSettingsReturnsToTodayAndBackOnTodayLeavesTheApp() {
+    fun backFromSleepRingOrSettingsReturnsToTodayAndBackOnTodayLeavesTheApp() {
+        assertEquals(Destination.Today, AppNavigation.back(Destination.Sleep))
         assertEquals(Destination.Today, AppNavigation.back(Destination.Ring))
         assertEquals(Destination.Today, AppNavigation.back(Destination.Settings))
         assertNull(AppNavigation.back(Destination.Today), "Android's own back closes the app")
@@ -33,5 +34,10 @@ class AppNavigationTest {
     fun theRingSessionRunsOnEveryScreenButOnboarding() {
         assertFalse(AppNavigation.runsSession(Destination.Onboarding))
         assertTrue(Destination.entries.filter { it != Destination.Onboarding }.all(AppNavigation::runsSession))
+    }
+
+    @Test
+    fun theDestinationsAreOnboardingTodaySleepRingSettings() {
+        assertEquals(listOf("Onboarding", "Today", "Sleep", "Ring", "Settings"), Destination.entries.map { it.name })
     }
 }

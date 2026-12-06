@@ -38,6 +38,8 @@ data class TodayStored(
     val activity: DayActivityInputs? = null,
     /** The naps that start on [day]: the Sleep goal ring credits them with the night that ended on it. */
     val naps: List<GoalHistory.NapSleep> = emptyList(),
+    /** The raw window [trends] was built from: readiness over 14 or 30 days is computed from it, with no second read. */
+    val window: TodayWindowInputs? = null,
 )
 
 /** Where Today's stored readings come from, and when they changed. */
@@ -75,16 +77,18 @@ class TodayRepository(
         val db = database()
         val store = LocalStore(db)
         val sleep = SleepStore(db)
+        val window = window(store, sleep, day, zone, windowDays)
         TodayStored(
             heartRate = store.latestSample(MetricKind.HEART_RATE),
             spo2 = store.latestSample(MetricKind.SPO2),
-            trends = TodayTrends.of(window(store, sleep, day, zone, windowDays), zone),
+            trends = TodayTrends.of(window, zone, shownDay = day),
             day = day,
             windowDays = windowDays,
             // The oldest of each kind, by its (kind, start) index: one row each, whatever is kept.
             earliest = MetricKind.entries.mapNotNull { store.earliestSample(it)?.start }.minOrNull(),
             activity = store.dayActivityInputs(day, zone),
             naps = naps(sleep, day, zone),
+            window = window,
         )
     }
 
@@ -92,23 +96,30 @@ class TodayRepository(
      * The [windowDays] days ending on [day]: the nights keyed on them, their step totals, and the
      * readings from the evening before the first (its night's in-bed window starts there) to the end
      * of [day] — each a range read on its table's time index, so the cost is the window's, never the
-     * history's.
+     * history's. The nights are read two days wider on each side ([TodayWindowInputs.nightsAround])
+     * and the step deltas from a full day before the first day's start, so each day's activity inputs
+     * can be taken from the window exactly as the store's day reader takes them.
      */
     private suspend fun window(store: LocalStore, sleep: SleepStore, day: LocalDate, zone: ZoneId, windowDays: Int): TodayWindowInputs {
-        val first = day.minusDays(windowDays - 1L).atStartOfDay(zone).toInstant()
+        val firstDay = day.minusDays(windowDays - 1L)
+        val first = firstDay.atStartOfDay(zone).toInstant()
         val readingsFrom = day.minusDays(windowDays.toLong()).atStartOfDay(zone).toInstant()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant()
+        val around = sleep.sleepSummaries(firstDay.minusDays(2).atStartOfDay(zone).toInstant(), day.plusDays(2).atStartOfDay(zone).toInstant()).map {
+            TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.currentInBedStart, it.currentInBedEnd, it.hypnogram)
+        }
+        // The day reader's step lookback is a fixed 24 h, which on a 23-hour day before the window reaches past its midnight.
+        val stepsFrom = minOf(readingsFrom, first.minusSeconds(DayActivityInputs.STEP_WINDOW_LOOKBACK_SECONDS))
         return TodayWindowInputs(
-            nights = sleep.sleepSummaries(first, end).map {
-                TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.inBedStart, it.inBedEnd)
-            },
+            nights = around.filter { !it.night.isBefore(first) && it.night.isBefore(end) },
             dailies = store.dailies(first, end),
             hr = store.samples(MetricKind.HEART_RATE, readingsFrom, end),
             hrv = store.samples(MetricKind.HRV_SDNN, readingsFrom, end),
             spo2 = store.samples(MetricKind.SPO2, readingsFrom, end),
             rr = store.samples(MetricKind.RESPIRATORY_RATE, readingsFrom, end),
             dayTemps = store.daytimeTemperatures(readingsFrom, end),
-            stepDeltas = store.stepSamples(readingsFrom, end),
+            stepDeltas = store.stepSamples(stepsFrom, end),
+            nightsAround = around,
         )
     }
 

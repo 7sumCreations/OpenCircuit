@@ -529,8 +529,9 @@ class LocalStore internal constructor(
             steps = dailyDao.dailyOn(dayStart)?.steps,
             stepWindows = stepSamples(dayStart.minusSeconds(DayActivityInputs.STEP_WINDOW_LOOKBACK_SECONDS), dayEnd)
                 .map { StepWindow(it.start, it.end, it.delta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) },
-            sleepWindow = nights.filter { it.inBedEnd.isAfter(it.inBedStart) && !it.inBedEnd.isBefore(dayStart) && it.inBedEnd.isBefore(dayEnd) }
-                .maxByOrNull { it.inBedEnd }?.let { DateInterval(it.inBedStart, it.inBedEnd) },
+            // The window the night shows: the wearer's edited times once edited (their edit is the truth), else the recorded ones.
+            sleepWindow = nights.filter { it.currentInBedEnd.isAfter(it.currentInBedStart) && !it.currentInBedEnd.isBefore(dayStart) && it.currentInBedEnd.isBefore(dayEnd) }
+                .maxByOrNull { it.currentInBedEnd }?.let { DateInterval(it.currentInBedStart, it.currentInBedEnd) },
         )
     }
 

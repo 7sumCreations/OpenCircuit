@@ -201,9 +201,10 @@ fork's GitHub Releases, as a **pre-release** while it is in early development. T
 `android-v0.1.0`: onboarding, finding and pairing the ring, the connection card (battery,
 charging, the ring's state) and a live heart-rate or SpO₂ reading. From `android-v0.2.0` the app
 also syncs the ring's history onto the phone (see "Syncing your ring"), and from `android-v0.3.0`
-it writes it to Health Connect (see "Health Connect"). The next release, 0.4.0, opens on a Today
+it writes it to Health Connect (see "Health Connect"). From 0.4.0 the app opens on a Today
 screen (see "Today"), keeps every reading on the phone for good, and makes Health Connect writing a
-switch you turn on yourself. Each release carries one APK, `OpenCircuit-Android-<version>.apk`,
+switch you turn on yourself. Release 0.5.0 adds a Sleep tab (see "Sleep"), a dark theme and the
+Today polish listed under "Today". Each release carries one APK, `OpenCircuit-Android-<version>.apk`,
 and its SHA-256 checksum file, and the release notes give the signing certificate's digest.
 
 > **0.3.0 was built from `eca6a006`.** Everything this page marks as 0.4.0 — Today, the day
@@ -214,8 +215,8 @@ and its SHA-256 checksum file, and the release notes give the signing certificat
 > a reading saved *while* a write is running from being counted as already written, which used to be
 > optional and is now required of every store — the phone checks for 0.3.0 were made before that
 > became mandatory, so this one rule rests on the app's tests rather than on those checks; and a
-> screen title TalkBack could not read as a heading. All of it is in the code and ships with the
-> next release, 0.4.0; the 0.3.0 APK does not contain any of it.
+> screen title TalkBack could not read as a heading. All of it shipped in the
+> 0.4.0 release; the 0.3.0 APK does not contain any of it.
 
 > **Not affiliated with, authorized, or endorsed by RingConn or JZ_Tech. Not a medical device.**
 > Readings are estimates from a consumer ring and are not for diagnosis or treatment.
@@ -274,15 +275,30 @@ Connect** in Settings and then tap **Connect Health Connect**) and what it is no
 with RingConn, not a medical device). Nothing is requested during onboarding. The app then opens on
 **Today**, and opens there every time after.
 
-**The three tabs.** **Today** (your day), **Ring** (pairing, the connection, syncing and Measure)
-and **Settings** (Health Connect and where your data lives). Back from Ring or Settings returns to
-Today; back on Today leaves the app. The ring reconnects and syncs whichever tab is open.
+**The four tabs.** **Today** (your day), **Sleep** (each night, in detail), **Ring** (pairing, the
+connection, syncing and Measure) and **Settings** (Appearance, your sleep schedule, Health Connect
+and where your data lives). Back from Sleep, Ring or Settings returns to Today; back on Today leaves
+the app. The ring reconnects and syncs whichever tab is open.
+
+**Light and dark.** Settings → **Appearance** offers **System** (follows your phone), **Light** and
+**Dark**. The choice applies at once and is kept after a restart.
 
 **Today.** Today reads only the app's own store on the phone (never Health Connect) and shows what
 is stored the moment the app opens; it never blanks while the ring syncs.
 
 - **The hero.** Your latest stored heart rate and SpO₂, each with when it was taken ("as of 14:02 ·
-  3 h ago"), and the ring's state. With no ring paired it says so and offers **Open Ring**.
+  3 h ago"), and the ring's state. With no ring paired it says so and offers **Open Ring**. While
+  heart rate is live a small heart beats beside the number (it stands still when your phone is set
+  to reduce motion, and is not drawn at all when heart rate is not live). At a large text size
+  (from about 130 %) the heart-rate and SpO₂ columns stack, one under the other, so each
+  **Measure** label stays readable.
+- **Measure heart rate.** Beside **Measure** under SpO₂ there is a **Measure** under heart rate
+  (and the same button inside the heart-rate and SpO₂ details). Tapping it while the app's own live
+  heart rate is running takes it over with a fresh warm-up; while you are measuring, the button reads
+  **Stop**. It is off, with the reason shown, during a sync or when the ring is not connected.
+  **Stop on a heart-rate measure you started holds the automatic live heart rate off until the next
+  sync** — the hero says "Live heart rate off until the next sync (you stopped it)" and Connection
+  details has a line for it. Stopping an SpO₂ measure still lets live heart rate come back.
 - **Live heart rate, by itself.** Once a sync ends while Today is on screen (or the ring connects
   and no sync is due because the last one was minutes ago), heart rate goes live: "Live · warming
   up" until the ring locks on, then "Live now" with the number updating. It runs in 90-second
@@ -303,24 +319,87 @@ is stored the moment the app opens; it never blanks while the ring syncs.
   improvement, with a mark beside it so the colour is never the only cue — and a bar for each
   factor that went in (sleep, overnight recovery, vitals, activity). It needs a night of sleep with
   the ring on; until then it says why there is none. Under it on today, one sentence reads how today
-  compares with your usual.
+  compares with your usual. The card has **1 day / 14 days / 30 days** buttons: on 14 or 30 it shows
+  the range's average score, a trend line through the days (a day with no score is bridged by a
+  dashed line, never counted as 0) and one sentence comparing the range with your usual; the factor
+  bars show on 1 day only.
+- **Goals first.** The four goal rings now sit right under readiness, above the tiles. If you had
+  never changed the order, it moves to this one; an order you had customised is kept.
 - **Eight tiles.** Heart rate (the day's average and range), HRV, resting heart rate, SpO₂,
-  breathing rate, skin temperature, sleep (time asleep and the sleep score) and steps. Each shows
+  breathing rate, skin temperature, sleep (time asleep and the sleep score; from 0.5.0 also bed →
+  wake, and a tap opens the night the tile shows on the Sleep tab, or the sleep trend when the tile has no night) and steps. Each shows
   its value, how it compares with your own usual range, and a small chart of recent days over that
   range; "Learning your usual · n/N days" until enough days are stored. Steps compare *yesterday*
   with your usual (today is still growing), and count only the time the ring was connected; a day
   with no step total says "Steps not recorded", never 0.
-- **A tile's trend.** Tap a tile for its 14- or 30-day trend: the chart with your usual range as a
-  band, the lowest, average and highest, how many days have a value, what the number is, and the
-  values as a table on request. Touch or drag the chart to read a day. The heart-rate trend also
-  shows the live heart rate; the SpO₂ trend has its own **Measure**. Back returns to the same
-  place on Today.
+- **A tile's trend.** Tap a tile for its **1 day**, 14-day or 30-day view. 14 and 30 days draw the
+  chart with your usual range as a band, the lowest, average and highest, how many days have a
+  value, what the number is, and the values as a table on request. A day with a reading is an
+  outlined dot, the latest day a filled dot, and a **dashed line** bridges two days that have a
+  reading with days between that don't (never before the first or after the last). **1 day** draws
+  the day through the hours: readings over the day for heart rate, HRV, SpO₂, breathing and skin
+  temperature, hourly bars for steps, and the night's stages for sleep. Steps count only the time
+  the ring was connected to this phone, and the detail says so on every range. Touch or drag the
+  chart to read a day. The heart-rate and SpO₂ details each have their own **Measure**. Back
+  returns to the same place on Today.
 - **Calories and goals.** The selected day's estimated calories (resting and active) and four goal
   rings: steps, active calories, active minutes and sleep. A ring with nothing to show says so
   instead of drawing 0 %.
-- **Edit order.** **Edit order** lists the sections (readiness, the tiles, calories, goals) and each
-  tile with up and down arrow buttons (one tap moves it one place; no dragging), plus **Reset to default order**; **Done** goes
-  back. The order is saved and survives a restart.
+- **Edit dashboard.** **Edit dashboard** lists the hero ("Always shown", its switch can't be turned
+  off), each section (readiness, the tiles, calories, goals) and each tile. Every row has a **Show**
+  switch to hide or bring it back, and **Move up** / **Move down** buttons (one tap moves it one
+  place; no dragging), plus **Reset to default order**; **Done** goes back. Hiding a card only stops
+  it drawing; nothing is deleted. When anything is hidden, the bottom of Today says "N hidden · Edit
+  dashboard" so a missing tile is never a mystery, and a tap opens it. The layout is saved and
+  survives a restart.
+
+**Sleep.** The second tab shows one night at a time, from the app's own store (never Health
+Connect), and keeps what it shows while a sync runs. It opens on the latest night, or on the night
+you tapped on Today's sleep tile.
+
+- **The night.** The headline gives the time asleep, the time in bed with its bed → wake range, and
+  the sleep score with its word (Excellent, Good or Needs improvement, never colour alone). Under it
+  is the **hypnogram**, the night drawn as stages (awake, REM, light, deep): tap a block to read its
+  stage and time, tap it again to clear it. **Show the stage list** lists every block as a line of
+  text, for a screen reader or anyone who wants the numbers; a block you entered yourself says
+  "entered by you" in words, not only a fainter fill. Then the share of the night in each
+  stage, the asleep window with how long it took to fall asleep, overnight heart rate, HRV, SpO₂ and
+  breathing averages, heart rate per stage, an overnight stress estimate, skin temperature against
+  your usual, a movement strip, efficiency and any naps that day. A row with nothing stored says so
+  in words instead of showing 0. The **sleep-apnea** card is experimental and not a diagnosis; it is
+  only drawn when the night has a valid measurement window.
+- **Notes under the night.** The app says so when a night looks incomplete or isn't last night: nights
+  waiting to be saved after a sync, "No sleep recorded for last night" (a sync ran after your usual
+  wake time and no night ended today), "Not synced yet" (no sync since then), a night that started
+  late because the ring's memory overwrote the front of it ("Synced only from …", needs your sleep
+  schedule to be on), and caveats when nothing was recorded before bedtime or after waking. A night
+  you edited is tagged **Edited** and says what part is yours.
+- **Browsing nights.** A strip of recent nights (a bar of hours asleep each; a dashed stub for a day
+  with no night, still tappable) with previous / next arrows; **Pick a night** opens a calendar that
+  reaches back to any stored night.
+- **Edit night.** **Edit night** opens a sheet with three times to change (in bed, fell asleep,
+  woke); each opens Android's date and time pickers. The sheet says the window you can edit within;
+  an invalid time says why in words under the pickers and **Save** stays off until it is valid. An
+  edited night is recomputed from what the ring recorded when it has that, and otherwise from the
+  stored stages, and the original recording is never lost, so editing again starts from the same
+  limits. With **Send to Health Connect** on, saving **replaces** that night in Health Connect (one
+  session, not two); with it off the edit is queued and written when you turn it on.
+- **Naps.** **Add a nap** (15 minutes to 6 hours, during the day, not in the future, not overlapping
+  your main sleep or another nap) and a tap on a nap row edits it. With the switch on, **adding**
+  records the nap as sleep in Health Connect and **editing replaces** that nap there; with it off
+  the nap stays in OpenCircuit until you turn the switch on.
+- **How did you sleep?** Nine dots, 1 to 9 (each a full-size target; a screen reader says "7 of 9").
+  Your rating is kept on the phone.
+- **Trends.** Eight cards — sleep score, overnight stress, duration, skin temperature (only when a
+  night has one), sleep heart rate, HRV, SpO₂ and breathing rate — each with **1 day / 14 days / 30
+  days**. 1 day is that night's figure and whether it is above, within or below your usual; 14 and 30
+  draw the chart, with dashed bridges across days without a reading and a dot per night, and a
+  description in words.
+- **Your sleep schedule.** Settings → **Sleep schedule** (off by default; bedtime 22:30 and wake
+  06:30 until you change them; the rows are visible but unavailable while it's off). When on, it is
+  used for the "missed night" and "started late" notes above. It is kept after a restart.
+- **What gets logged.** Each save (a night edit, a nap, a rating, a schedule change) leaves one line
+  in Connection details, with its kind and local time and never a value.
 
 **Browsing past days.** Swipe Today sideways, tap a date in the strip under the title, use the
 previous / next arrows, or **Pick a day** (it offers only the days the app has stored) to go back
@@ -354,9 +433,9 @@ history channels — and saves it. With **Disconnect after syncing** on (the def
 connected while the app is open (that is what lets Today's heart rate go live) and the connection
 closes once you leave the app, after any sync that is running. So you can sync once a day, or every
 few days, without keeping the ring connected. The card then shows when you last synced, what is stored on the phone (date
-range, nights, last night's sleep) and the last sync's result. From the next release the last night
+range, nights, last night's sleep) and the last sync's result. From 0.4.1 the last night
 reads "Asleep 7 h 21 m · est. 23:41 → 07:02": the time actually asleep, then an estimated window.
-Sleep is always an estimate from the ring's readings; from the next release a still, calm evening
+Sleep is always an estimate from the ring's readings; from 0.4.1 a still, calm evening
 before the ring starts measuring sleep is no longer counted as sleep.
 
 - **When it syncs by itself.** Each time the ring connects (opening the app reconnects it), unless
@@ -424,7 +503,7 @@ records ("Written this sync"); amber names types you did not allow ("Not allowed
 sync); "Catching up" means Health Connect asked the app to slow down and the rest follows on the
 next sync. If you allowed nothing, the card offers **Open Health Connect settings**. Health
 Connect is unavailable when Android reports it missing or disabled. It may also be unavailable in a GrapheneOS private space or another profile that has no Health
-Connect of its own. From the next release the card then says "Health Connect isn't available here",
+Connect of its own. From 0.4.1 the card then says "Health Connect isn't available here",
 explains that, offers no button and suggests installing OpenCircuit in your main profile (0.4.0 says
 only "Health Connect is not available"). Writing the same data again never makes duplicates. What goes where:
 [`HEALTH_CONNECT_MAPPING.md`](HEALTH_CONNECT_MAPPING.md).
@@ -448,13 +527,13 @@ gap since last sync", or how long is missing on which channel), and **Ring capac
 so far say about how much the ring keeps (a lower bound, whether it overwrites its oldest records
 or stops when full, or why it cannot tell yet). Under **Show all**, **Storage** shows how much space
 the app's data takes on the phone and how many readings it holds, since every reading is kept. **Copy connection details** always carries a real
-Storage count from the next release: it counts first, and the row reads "counting…" or "couldn't
+Storage count from 0.4.1: it counts first, and the row reads "counting…" or "couldn't
 count the store (reason)" if it cannot. The
 **Sync log** lists the last syncs, newest
 first, with what each channel did. A single record the ring did not send reads "1 record (2 min 30 s)
-not sent by the ring" rather than a time "missing" (next release). With **Disconnect after syncing**
+not sent by the ring" rather than a time "missing" (from 0.4.1). With **Disconnect after syncing**
 on, a **Closed on leaving** row shows when the app closed the link after you left, and the link stays
-closed for as long as you are away (next release). **Copy connection details** puts the text on the clipboard with
+closed for as long as you are away (from 0.4.1). **Copy connection details** puts the text on the clipboard with
 the ring's address and name masked, so it is safe to paste into a bug report.
 
 **Privacy.** The app has no internet permission and sends nothing anywhere. Its data is excluded

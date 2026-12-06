@@ -376,7 +376,58 @@ class SleepStore internal constructor(
         hypnogram: List<SleepSegment>? = null,
         now: Instant,
         zone: ZoneId,
-    ): Boolean {
+    ): Boolean = writeEdit(night, times, summary, hypnogram, now, zone) { _, _ -> } != SleepEditSaveOutcome.NO_NIGHT
+
+    /**
+     * Saves a wearer's night edit exactly as [applySleepEdit] does AND queues the night's Health write
+     * (a [PendingSleepReconcile] with the edit's times and the night's timeline after the edit —
+     * [hypnogram], or the stored timeline when it is null), replacing any item queued for that day,
+     * in ONE transaction. This is the only way the app saves an edit: the edit alone queues nothing,
+     * and the settled-night writer never writes an edited night, so an edit stored without its queue
+     * item would never reach Health Connect.
+     *
+     * Returns [SleepEditSaveOutcome.NO_NIGHT] when no night is stored for that day and
+     * [SleepEditSaveOutcome.UNCHANGED] — writing and queuing nothing — when the three times are the
+     * night's current ones to the picker minute. Throws, writing nothing, when a read or write fails,
+     * and [SleepStoreException.UnreadablePendingReconcile] when the queue is stored in a form this build
+     * cannot read (the queue is never written over and the edit is not stored).
+     */
+    suspend fun applySleepEditQueuingHealth(
+        night: Instant,
+        times: SleepEdit.Times,
+        summary: SleepStaging.Summary,
+        hypnogram: List<SleepSegment>?,
+        now: Instant,
+        zone: ZoneId,
+    ): SleepEditSaveOutcome = applySleepEditQueuingHealth(night, times, summary, hypnogram, now, zone, beforeQueue = {})
+
+    /** [applySleepEditQueuingHealth] with [beforeQueue] run between the row write and the queue write (a test seam). */
+    internal suspend fun applySleepEditQueuingHealth(
+        night: Instant,
+        times: SleepEdit.Times,
+        summary: SleepStaging.Summary,
+        hypnogram: List<SleepSegment>?,
+        now: Instant,
+        zone: ZoneId,
+        beforeQueue: suspend () -> Unit,
+    ): SleepEditSaveOutcome = writeEdit(night, times, summary, hypnogram, now, zone) { item, at ->
+        beforeQueue()
+        pending.upsert(item, zone, at)
+    }
+
+    /**
+     * The edit's writes in one transaction; [alsoInTransaction] runs inside it after they succeed,
+     * given the queue item the edit implies, and only when something was written.
+     */
+    private suspend fun writeEdit(
+        night: Instant,
+        times: SleepEdit.Times,
+        summary: SleepStaging.Summary,
+        hypnogram: List<SleepSegment>?,
+        now: Instant,
+        zone: ZoneId,
+        alsoInTransaction: suspend (PendingSleepReconcile, Instant) -> Unit,
+    ): SleepEditSaveOutcome {
         val minutes = StageMinutes.of(summary)
         val efficiency = summary.efficiency
         val score = SleepScore.composite(
@@ -392,13 +443,13 @@ class SleepStore internal constructor(
         val at = now.toStoredMillis()
         val dayStart = startOfDay(night.toStoredMillis(), zone)
         return db.withWriteTransaction {
-            val row = sleepDao.summaryAt(dayStart) ?: return@withWriteTransaction false
+            val row = sleepDao.summaryAt(dayStart) ?: return@withWriteTransaction SleepEditSaveOutcome.NO_NIGHT
             val shown = value(row)
             if (SleepEdit.isSamePickerMinute(edit.inBedStart, shown.currentInBedStart, zone) &&
                 SleepEdit.isSamePickerMinute(edit.sleepOnset, shown.currentOnset, zone) &&
                 SleepEdit.isSamePickerMinute(edit.sleepWake, shown.currentWake, zone)
             ) {
-                return@withWriteTransaction true
+                return@withWriteTransaction SleepEditSaveOutcome.UNCHANGED
             }
             // Reversibility before the timeline is overwritten: only a still-unedited night's timeline
             // is the ring's reading.
@@ -416,7 +467,9 @@ class SleepStore internal constructor(
             sleepDao.updateSummary(if (breakdown != null) edited.withEditProvenance(breakdown) else edited)
             overlays.pushPriorTimes(row.night, SleepEdit.Times(shown.currentInBedStart, shown.currentOnset, shown.currentWake), at)
             overlays.saveOnset(row.night, edit.sleepOnset, at)
-            true
+            val segments = timeline ?: decodedTimeline(row.hypnogramData)
+            alsoInTransaction(PendingSleepReconcile(row.night, edit.inBedStart, edit.sleepOnset, edit.sleepWake, segments), at)
+            SleepEditSaveOutcome.SAVED
         }
     }
 

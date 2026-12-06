@@ -112,6 +112,9 @@ enum class MeasureEndReason {
 
     /** The link was lost, or the ring or the link refused it. */
     FAILED,
+
+    /** The app closed the link while the wearer was away ([LiveMeasureController.stopForClose]); nobody tapped Stop. */
+    CLOSED,
 }
 
 /** One measure's end: [seq] counts ends, so the same end is never read twice. [locked]: it had a reading. */
@@ -196,8 +199,11 @@ class LiveMeasureController(
      * The user tapped Measure for [mode]. Ignored while a history sync runs (the button is disabled
      * then, with the reason). A tap during an automatic measure takes it over: the automatic one
      * stops and a fresh measure the user owns starts ([LiveMeasureOwnership.decide]).
+     *
+     * True when a measure of the user's runs afterwards; false when the tap was refused (a sync holds
+     * the link), so the caller can say so.
      */
-    fun start(mode: LiveMode) = synchronized(lock) {
+    fun start(mode: LiveMode): Boolean = synchronized(lock) {
         val current = stateFlow.value
         val measuring = current.mode != null
         val action = LiveMeasureOwnership.decide(
@@ -209,14 +215,19 @@ class LiveMeasureController(
         )
         when (action) {
             // Nothing measures: the link is claimed, or a sync holds it and the tap does nothing.
-            is LiveMeasureOwnership.Action.Start -> owner.claim(LinkOwner.Kind.MEASURE_USER)?.let { begin(mode, auto = false, claim = it) }
+            is LiveMeasureOwnership.Action.Start -> owner.claim(LinkOwner.Kind.MEASURE_USER)?.let { begin(mode, auto = false, claim = it) } != null
             // The automatic measure's hold passes to the user's with no instant free for a sync to take.
             LiveMeasureOwnership.Action.Takeover ->
-                held?.let { owner.transfer(it, LinkOwner.Kind.MEASURE_USER) }?.let { begin(mode, auto = false, claim = it) }
-            LiveMeasureOwnership.Action.Rearm -> if (!current.preparing) reArm(mode)
-            is LiveMeasureOwnership.Action.SwitchMode ->
+                held?.let { owner.transfer(it, LinkOwner.Kind.MEASURE_USER) }?.let { begin(mode, auto = false, claim = it) } != null
+            LiveMeasureOwnership.Action.Rearm -> {
+                if (!current.preparing) reArm(mode)
+                true
+            }
+            is LiveMeasureOwnership.Action.SwitchMode -> {
                 if (current.preparing) held?.let { begin(mode, auto = false, claim = it) } else reArm(mode)
-            LiveMeasureOwnership.Action.Ignore -> Unit
+                true
+            }
+            LiveMeasureOwnership.Action.Ignore -> false
         }
     }
 
@@ -250,6 +261,9 @@ class LiveMeasureController(
 
     /** The user tapped Stop. Not a failure; the row keeps what was read. */
     fun stop() = synchronized(lock) { finish(cycle, failure = null, reason = MeasureEndReason.STOPPED) }
+
+    /** The app is closing the link (the wearer left): the measure ends as a stop nobody tapped, so no hold is put on it. */
+    fun stopForClose() = synchronized(lock) { finish(cycle, failure = null, reason = MeasureEndReason.CLOSED) }
 
     /**
      * The user tapped Stop on a measure of theirs (Today's SpO₂): stops it, never an automatic one —

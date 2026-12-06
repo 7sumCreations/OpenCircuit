@@ -6,6 +6,20 @@ data class ChartPoint(val x: Float, val y: Float)
 /** The usual-range band across the whole width, as its top and bottom in the unit box. */
 data class BandRect(val top: Float, val bottom: Float)
 
+/** A dashed stretch from the last day with data before a gap to the first one after it. */
+data class Bridge(val from: ChartPoint, val to: ChartPoint)
+
+/** The three marks a trend chart's legend row explains, in the words it uses. */
+object TrendLegend {
+    enum class Mark { BRIDGE, DAY, LATEST }
+
+    val items: List<Pair<Mark, String>> = listOf(
+        Mark.BRIDGE to "Dashed line: no reading between two days that have one",
+        Mark.DAY to "Outlined dot: a day with a reading",
+        Mark.LATEST to "Filled dot: the latest day",
+    )
+}
+
 /** A y-axis value and its height in the unit box. */
 data class Tick(val value: Double, val y: Float)
 
@@ -25,6 +39,10 @@ data class TrendGeometry(
     val ticks: List<Tick>,
     /** The usual mean's height (the detail chart's dashed rule); null without a usual range. */
     val mean: Float? = null,
+    /** The dashed bridges, one across each stretch of missing days that sits between two days with data. */
+    val bridges: List<Bridge> = emptyList(),
+    /** The outlined dot of every day with data except the latest, which is [newest]'s filled dot. */
+    val dayDots: List<ChartPoint> = emptyList(),
 ) {
     companion object {
 
@@ -89,9 +107,16 @@ data class TrendGeometry(
             close()
             val last = values.lastOrNull()
             val newest = if (last != null && last.isFinite()) ChartPoint(x(n - 1), y(last)) else null
+            // A bridge joins two days with data across the empty days between them; nothing before the
+            // first day with data or after the last, so an empty edge is never drawn over.
+            val withData = values.indices.filter { values[it]?.isFinite() == true }
+            val bridges = withData.zipWithNext()
+                .filter { (a, b) -> b - a > 1 }
+                .map { (a, b) -> Bridge(ChartPoint(x(a), y(values[a]!!)), ChartPoint(x(b), y(values[b]!!))) }
+            val dayDots = withData.filter { it != n - 1 }.map { ChartPoint(x(it), y(values[it]!!)) }
             val ticks = listOf(0.0, 0.5, 1.0).map { f -> (yMin + (yMax - yMin) * (0.15 + 0.7 * f)).let { Tick(it, y(it)) } }
             val meanY = if (band != null && mean != null && mean.isFinite()) y(mean).coerceIn(0f, 1f) else null
-            return TrendGeometry(segments, dots, newest, band?.let { BandRect(y(it.endInclusive), y(it.start)) }, yMin, yMax, ticks, meanY)
+            return TrendGeometry(segments, dots, newest, band?.let { BandRect(y(it.endInclusive), y(it.start)) }, yMin, yMax, ticks, meanY, bridges, dayDots)
         }
 
         /**

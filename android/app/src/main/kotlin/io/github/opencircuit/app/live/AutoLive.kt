@@ -53,9 +53,13 @@ import java.time.Duration
  *   off a finger the next start waits, doubling from [BACKOFF_BASE] up to [BACKOFF_CAP]. A lock
  *   resets it.
  * - **The user comes first:** a tap on Measure takes the automatic measure over (the controller's
- *   ownership rule); when the user's measure ends, heart rate starts again. Stop on the automatic
- *   measure, a lost link or a refused write ends it until the next sync. A sync that needs the link
- *   makes it stand down ([LiveMeasureController.yieldAuto]); that sync's end starts it again.
+ *   ownership rule); when the user's measure ends, heart rate starts again — except when the user
+ *   STOPPED a heart-rate measure of theirs: that is a Stop on heart rate, so it stays off until the
+ *   next sync ([userHold], said on the hero; [onUserHold] notes it once). Upstream brings it back when
+ *   any user measure ends; that rule made the Stop look broken (a deviation recorded in PORTING.md). Stop on the
+ *   automatic measure, a lost link or a refused write ends it until the next sync. "The next sync"
+ *   is whatever arms it: a committed sync's end, or a link-up with nothing due. A sync that needs the
+ *   link makes it stand down ([LiveMeasureController.yieldAuto]); that sync's end starts it again.
  *
  * Every decision runs in one collector, one event at a time.
  */
@@ -75,6 +79,8 @@ class AutoLive(
     private val linkUpSkips: StateFlow<List<AutoSyncSkip>> = MutableStateFlow(emptyList()),
     /** The ring's latest descriptor says it sits on its charger (`DeviceStatusState.onCharger`). */
     private val onCharger: () -> Boolean = { false },
+    /** Called once each time the wearer's Stop on their heart-rate measure holds live heart rate off (for Connection details). */
+    private val onUserHold: () -> Unit = {},
 ) {
     private sealed interface Event {
         data class SyncEnded(val report: SyncReport) : Event
@@ -90,6 +96,14 @@ class AutoLive(
     }
 
     private val backoffOver = Channel<Event>(Channel.CONFLATED)
+
+    private val userHoldFlow = MutableStateFlow(false)
+
+    /**
+     * True from the wearer's Stop on a heart-rate measure of theirs until the next sync arms live
+     * heart rate again: the hero says live heart rate is off until then.
+     */
+    val userHold: StateFlow<Boolean> = userHoldFlow
 
     // Touched only by the one collector.
     /** This connection had a committed sync and neither the user's Stop nor a failure ended live heart rate since. */
@@ -160,6 +174,8 @@ class AutoLive(
         // A sync that closed the link (or lost it) arms nothing: the next connection waits for its own link-up.
         if (linkState.value != LinkState.Authenticated) return
         armed = true
+        // The next sync ends the wearer's hold.
+        userHoldFlow.value = false
         // A fresh sync starts afresh, seen or not: no back-off carried over from before it.
         noLock = 0
         cancelBackoff()
@@ -189,6 +205,19 @@ class AutoLive(
     }
 
     private suspend fun onEnded(end: MeasureEnd) {
+        // The app closed the link under it: nobody tapped Stop, so no hold and no restart on a link
+        // about to go; the next connection's sync arms live heart rate again.
+        if (end.reason == MeasureEndReason.CLOSED) {
+            armed = false
+            return
+        }
+        // The wearer stopped a heart-rate measure of their own: that is a Stop on heart rate, so live
+        // heart rate stays off until the next sync (coming straight back would make the Stop look broken),
+        // even when seen after Today left. A Stop on their SpO₂ is not: heart rate comes back below.
+        if (!end.auto && end.mode == LiveMode.HEART_RATE && end.reason == MeasureEndReason.STOPPED) {
+            holdForTheUser()
+            return
+        }
         // The user's Stop or a failure of the automatic measure holds until the next sync, even when seen after Today left.
         if (end.auto && (end.reason == MeasureEndReason.STOPPED || end.reason == MeasureEndReason.FAILED)) armed = false
         if (!active) return
@@ -258,6 +287,13 @@ class AutoLive(
         active = false
         cancelBackoff()
         log("auto-live: stopped until the next sync ($why)")
+    }
+
+    /** The wearer's Stop on their heart-rate measure: off until the next sync, said on the hero and noted once. */
+    private fun holdForTheUser() {
+        stop("the user stopped it")
+        userHoldFlow.value = true
+        onUserHold()
     }
 
     /** Cancels the running back-off; a run-out it already queued is stale from here on (a new id). */

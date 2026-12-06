@@ -1,5 +1,7 @@
 package io.github.opencircuit.app.data
 
+import io.github.opencircuit.app.sleep.SleepSchedule
+
 /**
  * The app's small saved choices. Each is read synchronously (the launch decision and the first
  * frame must not wait), and a damaged value reads as its safe default: onboarding shows again, the
@@ -46,6 +48,12 @@ interface AppPrefs {
     /** Saves Today's tile order; false when the file could not be written. */
     fun setTodayTileOrder(order: String): Boolean
 
+    /** The sections and tiles hidden on Today as saved (`today.hidden.v1`); null when none is saved or the value is not a string. */
+    val todayHidden: String?
+
+    /** Saves what is hidden on Today; false when the file could not be written. */
+    fun setTodayHidden(hidden: String): Boolean
+
     /**
      * Settings' "Send to Health Connect" switch (`health.write.enabled.v1`). OFF until the user turns
      * it on — on a fresh install and on an install upgraded from a version without the switch alike —
@@ -61,6 +69,25 @@ interface AppPrefs {
 
     /** Marks the notice dismissed; false when the file could not be written. */
     fun setHealthUpgradeNoticeDismissed(): Boolean
+
+    /**
+     * The wearer's manual sleep schedule (`sleep.schedule.enabled.v1`, `sleep.schedule.bed.v1`,
+     * `sleep.schedule.wake.v1`): OFF until turned on, bed 22:30 and wake 06:30 until chosen. Each
+     * value reads on its own, and a damaged one reads as its own default, never changing the others.
+     */
+    val sleepSchedule: SleepSchedule
+
+    /** Saves the schedule; false when a time is not a time of day or the file could not be written (nothing is then partly saved). */
+    fun setSleepSchedule(schedule: SleepSchedule): Boolean
+
+    /**
+     * How the app is drawn (`appearance.v1`): System until the wearer chooses Light or Dark, and a
+     * word this build does not know, or a value of another type, reads as System.
+     */
+    val appearance: Appearance
+
+    /** Saves the choice; false when the file could not be written. */
+    fun setAppearance(choice: Appearance): Boolean
 }
 
 /** [AppPrefs] over [KeyValues]. */
@@ -86,6 +113,10 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
 
     override fun setTodayTileOrder(order: String): Boolean = values.putString(TODAY_TILE_ORDER, order)
 
+    override val todayHidden: String? get() = values.string(TODAY_HIDDEN)
+
+    override fun setTodayHidden(hidden: String): Boolean = values.putString(TODAY_HIDDEN, hidden)
+
     // Missing or damaged reads as OFF: data goes to Health Connect only after the user turned it on.
     override val healthWriteEnabled: Boolean get() = values.boolean(HEALTH_WRITE_ENABLED) == true
 
@@ -95,12 +126,50 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
 
     override fun setHealthUpgradeNoticeDismissed(): Boolean = values.putBoolean(HEALTH_UPGRADE_NOTICE_DISMISSED, true)
 
+    // Each value reads on its own: a damaged one reads as its own default and leaves the other two alone.
+    override val sleepSchedule: SleepSchedule
+        get() = SleepSchedule(
+            enabled = values.boolean(SLEEP_SCHEDULE_ENABLED) == true,
+            bedMinutes = values.string(SLEEP_SCHEDULE_BED)?.let(::minutesOf) ?: SleepSchedule.DEFAULT_BED_MINUTES,
+            wakeMinutes = values.string(SLEEP_SCHEDULE_WAKE)?.let(::minutesOf) ?: SleepSchedule.DEFAULT_WAKE_MINUTES,
+        )
+
+    override fun setSleepSchedule(schedule: SleepSchedule): Boolean {
+        val bed = timeOf(schedule.bedMinutes) ?: return false
+        val wake = timeOf(schedule.wakeMinutes) ?: return false
+        // One write for all three: a failure leaves the stored schedule exactly as it was.
+        return values.putAll(
+            strings = mapOf(SLEEP_SCHEDULE_BED to bed, SLEEP_SCHEDULE_WAKE to wake),
+            booleans = mapOf(SLEEP_SCHEDULE_ENABLED to schedule.enabled),
+        )
+    }
+
+    override val appearance: Appearance get() = Appearance.of(values.string(APPEARANCE))
+
+    override fun setAppearance(choice: Appearance): Boolean = values.putString(APPEARANCE, choice.word)
+
     private companion object {
+        const val APPEARANCE = "appearance.v1"
+        const val SLEEP_SCHEDULE_ENABLED = "sleep.schedule.enabled.v1"
+        const val SLEEP_SCHEDULE_BED = "sleep.schedule.bed.v1"
+        const val SLEEP_SCHEDULE_WAKE = "sleep.schedule.wake.v1"
+
+        private val TIME_OF_DAY = Regex("""([01]\d|2[0-3]):([0-5]\d)""")
+
+        /** "HH:mm" as minutes since midnight; null for anything that is not exactly that. */
+        fun minutesOf(text: String): Int? =
+            TIME_OF_DAY.matchEntire(text)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+
+        /** Minutes since midnight as "HH:mm"; null outside the day. */
+        fun timeOf(minutes: Int): String? =
+            if (minutes in 0 until 24 * 60) "%02d:%02d".format(java.util.Locale.ROOT, minutes / 60, minutes % 60) else null
+
         const val ONBOARDING_COMPLETED = "onboarding.completed.v1"
         const val PERMISSION_ASKED = "bt.permission.asked.v1"
         const val DISCONNECT_AFTER_SYNC = "sync.disconnectAfter.v1"
         const val TODAY_SECTION_ORDER = "today.sectionOrder.v1"
         const val TODAY_TILE_ORDER = "today.tileOrder.v1"
+        const val TODAY_HIDDEN = "today.hidden.v1"
         const val HEALTH_WRITE_ENABLED = "health.write.enabled.v1"
         const val HEALTH_UPGRADE_NOTICE_DISMISSED = "health.upgradeNotice.dismissed.v1"
     }

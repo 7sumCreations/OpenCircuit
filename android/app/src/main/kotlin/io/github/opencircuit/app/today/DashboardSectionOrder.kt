@@ -17,9 +17,9 @@ package io.github.opencircuit.app.today
  */
 enum class DashboardSection(val rawValue: String) {
     READINESS("readiness"),
+    GOALS("goals"),
     METRICS("metrics"),
     CALORIES("calories"),
-    GOALS("goals"),
 }
 
 /** The saved Today layout: the saved order's string ⇄ `List<DashboardSection>`. */
@@ -33,13 +33,21 @@ object DashboardSectionOrder {
      */
     fun decode(raw: String): List<DashboardSection> {
         val result = savedIds(raw, DashboardSection.entries) { it.rawValue }
+        // Nothing saved (or nothing this build knows): the default layout, whole.
+        if (result.isEmpty()) return DashboardSection.entries.toList()
         for (section in DashboardSection.entries) {
             if (section in result) continue
             val readiness = result.indexOf(DashboardSection.READINESS)
             if (section == DashboardSection.METRICS && readiness >= 0) result.add(readiness + 1, section) else result += section
         }
+        // The layout this app first shipped (goals last) was never a choice: an install that still has
+        // exactly it moves to the current default. Any order the wearer arranged differently is kept.
+        if (result == FIRST_DEFAULT) return DashboardSection.entries.toList()
         return result.toList()
     }
+
+    /** The default order of the first releases: readiness, the tiles, calories, goals. */
+    private val FIRST_DEFAULT = listOf(DashboardSection.READINESS, DashboardSection.METRICS, DashboardSection.CALORIES, DashboardSection.GOALS)
 
     /** The string the saved order is written as. Only live ids are ever written, so a retired id cannot survive a reorder. */
     fun encode(sections: List<DashboardSection>): String = sections.joinToString(",") { it.rawValue }

@@ -31,7 +31,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import java.time.Instant
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,16 +46,25 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.opencircuit.app.ui.LocalStageTones
 import io.github.opencircuit.app.ui.LocalTones
 import io.github.opencircuit.app.ui.Motion
+import io.github.opencircuit.app.ui.charts.HourlyBarsChart
+import io.github.opencircuit.app.ui.charts.HypnogramChart
+import io.github.opencircuit.app.ui.charts.HypnogramColours
+import io.github.opencircuit.app.ui.charts.IntradayTimelineChart
 import io.github.opencircuit.app.ui.charts.TrendChart
 import io.github.opencircuit.app.ui.charts.TrendChartColours
+import io.github.opencircuit.app.ui.charts.TrendLegendRow
 
 /** The tag of a tile's trend screen. */
 const val TODAY_DETAIL_TAG = "today.detail"
 
 /** The tag of the trend chart. */
 const val TODAY_DETAIL_CHART_TAG = "today.detail.chart"
+
+/** The tag of the sentence under the chart (steps: connected time only; resting heart rate on 1 day). */
+const val TODAY_DETAIL_NOTE_TAG = "today.detail.note"
 
 /** The tag of the MIN / AVG / MAX row. */
 const val TODAY_DETAIL_STATS_TAG = "today.detail.stats"
@@ -99,7 +110,7 @@ internal fun TileDetailScreen(detail: TileDetailUi, state: TodayUiState, onActio
                         selected = detail.days == days,
                         onClick = { onAction(TodayAction.DetailRange(days)) },
                         shape = SegmentedButtonDefaults.itemShape(i, TileDetailPresenter.RANGES.size),
-                    ) { Text("$days days") }
+                    ) { Text(if (days == 1) "1 day" else "$days days") }
                 }
             }
             ChartCard(detail)
@@ -141,7 +152,7 @@ private fun ChartCard(detail: TileDetailUi) {
     Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "${detail.title}${if (detail.unit.isEmpty()) "" else " (${detail.unit})"}, last ${detail.days} days",
+                "${detail.title}${if (detail.unit.isEmpty()) "" else " (${detail.unit})"}, " + if (detail.days == 1) "through the day" else "last ${detail.days} days",
                 style = MaterialTheme.typography.labelLarge,
             )
             if (detail.loading) {
@@ -155,32 +166,71 @@ private fun ChartCard(detail: TileDetailUi) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                TrendChart(
-                    geometry = detail.chart,
-                    slots = detail.rows.size,
-                    xLabels = detail.xLabels.map { it.x to it.text },
-                    tickLabels = detail.tickLabels,
-                    colours = TrendChartColours(
-                        line = Color(tones.ink3),
-                        band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        mean = MaterialTheme.colorScheme.primary,
-                        accent = MaterialTheme.colorScheme.primary,
-                        ring = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        grid = MaterialTheme.colorScheme.outlineVariant,
-                        label = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    description = detail.description,
-                    selected = picked,
-                    onSelect = { picked = it },
-                    modifier = Modifier.fillMaxWidth().height(220.dp).testTag(TODAY_DETAIL_CHART_TAG),
+                val colours = TrendChartColours(
+                    line = Color(tones.ink3),
+                    band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    mean = MaterialTheme.colorScheme.primary,
+                    accent = MaterialTheme.colorScheme.primary,
+                    ring = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    grid = MaterialTheme.colorScheme.outlineVariant,
+                    label = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val chartModifier = Modifier.fillMaxWidth().height(220.dp).testTag(TODAY_DETAIL_CHART_TAG)
+                when (val day = detail.intraday) {
+                    is IntradayUi.Timeline -> IntradayTimelineChart(
+                        day.geometry, day.xLabels.map { it.x to it.text }, day.tickLabels, colours, detail.description, chartModifier,
+                    )
+                    is IntradayUi.Bars -> HourlyBarsChart(
+                        day.bars, day.xLabels.map { it.x to it.text }, day.tickLabels, colours, detail.description, chartModifier,
+                    )
+                    is IntradayUi.Night -> NightStages(day, detail.description, chartModifier)
+                    null -> {
+                        TrendChart(
+                            geometry = detail.chart,
+                            slots = detail.rows.size,
+                            xLabels = detail.xLabels.map { it.x to it.text },
+                            tickLabels = detail.tickLabels,
+                            colours = colours,
+                            description = detail.description,
+                            selected = picked,
+                            onSelect = { picked = it },
+                            modifier = chartModifier,
+                        )
+                        TrendLegendRow(colours)
+                    }
+                }
             }
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
                 Text(detail.usual, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 Text(detail.count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            detail.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(TODAY_DETAIL_NOTE_TAG)) }
         }
     }
+}
+
+/** The sleep tile's 1 day view: the night's stored stages as the Sleep tab's own hypnogram, or one plain line when none were stored. */
+@Composable
+private fun NightStages(night: IntradayUi.Night, description: String, modifier: Modifier) {
+    if (night.segments.isEmpty()) {
+        Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+        return
+    }
+    val tones = LocalTones.current
+    val stages = LocalStageTones.current
+    var selected by remember { mutableStateOf<Instant?>(null) }
+    HypnogramChart(
+        segments = night.segments,
+        zone = night.zone,
+        colours = HypnogramColours(
+            awake = Color(stages.awake), rem = Color(stages.rem), light = Color(stages.light), deep = Color(stages.deep),
+            grid = Color(tones.ink3).copy(alpha = 0.5f), label = Color(tones.ink2), selection = Color(tones.ink),
+        ),
+        description = description,
+        selected = selected,
+        onSelect = { selected = it },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -195,19 +245,18 @@ private fun Stats(detail: TileDetailUi) {
     }
 }
 
-/** Heart rate: the hero's live (or stored) heart rate; SpO₂: its reading and the hero's Measure / Stop. */
+/** Heart rate: the hero's live (or stored) heart rate and its Measure heart rate / Stop; SpO₂: its reading and the hero's Measure / Stop. */
 @Composable
 private fun Measure(measure: DetailMeasure, state: TodayUiState, onAction: (TodayAction) -> Unit) {
     when (measure) {
         DetailMeasure.HEART_RATE -> Section("Live heart rate") {
             HeroReading(state.heartRate, live = state.heartRateLive)
-            if (!state.heartRateLive) {
-                Text(
-                    "Live heart rate starts by itself on Today once the ring is synced and connected.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HeroMeasureButton(state.hrMeasure, onAction, measure = TodayAction.MeasureHeartRate, tag = TODAY_MEASURE_HR_TAG)
+            Text(
+                "Measures for up to 90 seconds; the number shows once the ring locks on. Live heart rate also starts by itself on Today once the ring is synced and connected.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         DetailMeasure.SPO2 -> Section("Measure now") {
             HeroReading(state.spo2, live = state.spo2Measure.stops)

@@ -179,14 +179,16 @@ class TodayViewModelTest {
         val commands = object : io.github.opencircuit.app.today.TodayCommands {
             override fun refresh() { calls += "refresh" }
             override fun measureSpO2() { calls += "spo2" }
+            override fun measureHeartRate() { calls += "heart rate" }
             override fun stopMeasure() { calls += "stop" }
         }
         val vm = TodayViewModel(ScriptedSource(TodayStored()), scope = backgroundScope, wallClock = { epoch }, zone = { utc }, commands = commands, saved = androidx.lifecycle.SavedStateHandle())
         vm.onAction(io.github.opencircuit.app.today.TodayAction.Refresh)
         vm.onAction(io.github.opencircuit.app.today.TodayAction.MeasureSpO2)
+        vm.onAction(io.github.opencircuit.app.today.TodayAction.MeasureHeartRate)
         vm.onAction(io.github.opencircuit.app.today.TodayAction.StopMeasure)
         vm.onAction(io.github.opencircuit.app.today.TodayAction.OpenRing)
-        assertEquals(listOf("refresh", "spo2", "stop"), calls)
+        assertEquals(listOf("refresh", "spo2", "heart rate", "stop"), calls)
     }
 
     /**

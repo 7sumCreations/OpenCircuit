@@ -23,7 +23,9 @@ data class DayActivityInputs(
     val stepWindows: List<StepWindow>,
     /**
      * The in-bed window of the latest night that ENDED inside the day (its heart rate is not
-     * exercise); a night with an empty or backwards window is none. Nights are looked for among
+     * exercise), as the night shows it: the wearer's edited bedtime and wake once they edited it,
+     * else the recorded ones (which day it ended on follows the same times). A night with an empty
+     * or backwards window is none. Nights are looked for among
      * those keyed from two days before the day to two days after it.
      */
     val sleepWindow: DateInterval?,

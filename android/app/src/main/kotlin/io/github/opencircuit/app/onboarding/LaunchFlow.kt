@@ -2,21 +2,22 @@ package io.github.opencircuit.app.onboarding
 
 import io.github.opencircuit.app.data.AppPrefs
 
-/** The app's screens. No navigation library: onboarding, then three tabs, one `when`. */
-enum class Destination { Onboarding, Today, Ring, Settings }
+/** The app's screens. No navigation library: onboarding, then four tabs, one `when`. */
+enum class Destination { Onboarding, Today, Sleep, Ring, Settings }
 
 /**
- * The tabs after onboarding and what back does between them. Back from Ring or Settings returns to
- * Today; back on Today (or in onboarding) is Android's own, which leaves the app.
+ * The tabs after onboarding and what back does between them. Back from Sleep, Ring or Settings
+ * returns to Today; back on Today (or in onboarding) is Android's own, which leaves the app.
  */
 object AppNavigation {
 
     /** The bottom bar's tabs, in order. */
-    val tabs: List<Destination> = listOf(Destination.Today, Destination.Ring, Destination.Settings)
+    val tabs: List<Destination> = listOf(Destination.Today, Destination.Sleep, Destination.Ring, Destination.Settings)
 
     /** A tab's label, always shown under its icon. */
     fun label(tab: Destination): String = when (tab) {
         Destination.Today -> "Today"
+        Destination.Sleep -> "Sleep"
         Destination.Ring -> "Ring"
         Destination.Settings -> "Settings"
         Destination.Onboarding -> "Welcome"
@@ -24,7 +25,7 @@ object AppNavigation {
 
     /** Where back goes from [from], or null when Android's own back applies. */
     fun back(from: Destination): Destination? = when (from) {
-        Destination.Ring, Destination.Settings -> Destination.Today
+        Destination.Sleep, Destination.Ring, Destination.Settings -> Destination.Today
         Destination.Today, Destination.Onboarding -> null
     }
 
@@ -70,6 +71,10 @@ object OnboardingPages {
                 "No account, no subscription, no cloud.",
                 "Today is your start screen: your latest heart rate and blood oxygen, a readiness score, and tiles you can tap for 14- or 30-day trends. " +
                     "Swipe or use the arrows to look at earlier days. While Today is open in the daytime, live heart rate starts by itself once the ring has synced.",
+                "The Sleep tab shows each night: its stages, when you fell asleep and woke, and how it compares with your usual. " +
+                    "Use Edit night if the times are wrong, Add a nap for a daytime sleep, and the dots to rate how you slept.",
+                "Tap Measure heart rate on Today for a reading now. Edit dashboard hides or reorders Today's cards, " +
+                    "and Appearance in Settings switches to dark.",
             ),
         ),
         OnboardingPage(

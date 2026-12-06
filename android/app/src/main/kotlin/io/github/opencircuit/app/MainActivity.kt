@@ -5,16 +5,20 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +47,9 @@ import io.github.opencircuit.app.ring.LinkAction
 import io.github.opencircuit.app.ring.RingAction
 import io.github.opencircuit.app.ring.RingScreen
 import io.github.opencircuit.app.ring.RingViewModel
+import io.github.opencircuit.app.sleep.SleepAction
+import io.github.opencircuit.app.sleep.SleepScreen
+import io.github.opencircuit.app.sleep.SleepViewModel
 import io.github.opencircuit.app.settings.SettingsAction
 import io.github.opencircuit.app.settings.SettingsScreen
 import io.github.opencircuit.app.settings.SettingsViewModel
@@ -108,6 +115,8 @@ class MainActivity : ComponentActivity() {
                     health = HealthCardSources(container.healthAccess.state, container.healthFlush.state, writeNow = container.healthFlush::request),
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                    schedule = container.sleepSchedule,
+                    appearance = container.appearance,
                 )
             }
         }
@@ -122,10 +131,29 @@ class MainActivity : ComponentActivity() {
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
                     log = container.log,
-                    commands = todayCommands(container.ringSessions),
+                    commands = todayCommands(container.ringSessions, refused = container::recordLiveEvent),
                     saved = createSavedStateHandle(),
                     prefs = container.appPrefs,
                     healthNotice = container.healthNotice,
+                )
+            }
+        }
+    }
+
+    private val sleepViewModel: SleepViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                SleepViewModel(
+                    source = container.sleepSource,
+                    session = todaySession(container.ringSessions),
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                    wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                    log = container.log,
+                    saved = createSavedStateHandle(),
+                    schedule = container.sleepSchedule.schedule,
+                    writesSleepToHealthConnect = container::writesSleepToHealthConnect,
+                    editing = container.sleepEditor,
+                    healthSwitchOn = container.healthSwitch::isOn,
                 )
             }
         }
@@ -157,7 +185,18 @@ class MainActivity : ComponentActivity() {
         // Read synchronously, before the first frame, so onboarding never flashes.
         val launch = LaunchFlow(container.appPrefs, container.log)
         setContent {
-            OpenCircuitTheme {
+            // The chosen appearance applies at once, everywhere; System follows the phone.
+            val appearance by container.appearance.appearance.collectAsStateWithLifecycle()
+            val dark = appearance.isDark(systemDark = isSystemInDarkTheme())
+            // The bars' icons follow the app, not the phone, when the two differ.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(Color.argb(0xe6, 0xFF, 0xFF, 0xFF), Color.argb(0x80, 0x1b, 0x1b, 0x1b)) { dark },
+                )
+                onDispose { }
+            }
+            OpenCircuitTheme(dark = dark) {
                 var destination by rememberSaveable { mutableStateOf(launch.start) }
                 if (!AppNavigation.runsSession(destination)) {
                     OnboardingScreen(onDone = { destination = launch.finishOnboarding() })
@@ -174,7 +213,14 @@ class MainActivity : ComponentActivity() {
                     }
                     val back = AppNavigation.back(destination)
                     BackHandler(enabled = back != null) { back?.let { destination = it } }
-                    AppShell(current = destination, onSelect = { destination = it }) { inner ->
+                    AppShell(
+                        current = destination,
+                        onSelect = {
+                            // Tapping the Sleep tab opens the latest night; a night picked from Today's tile is only for that visit.
+                            if (it == Destination.Sleep && destination != Destination.Sleep) sleepViewModel.onAction(SleepAction.ShowLatest)
+                            destination = it
+                        },
+                    ) { inner ->
                         when (destination) {
                             Destination.Today -> {
                                 // Live heart rate after a sync runs only while Today is resumed (AutoLive).
@@ -191,6 +237,11 @@ class MainActivity : ComponentActivity() {
                                     onAction = {
                                         when (it) {
                                             TodayAction.OpenRing -> destination = Destination.Ring
+                                            // The sleep tile: the Sleep tab opens on the night that ended on the shown day.
+                                            is TodayAction.OpenSleep -> {
+                                                sleepViewModel.onAction(SleepAction.SelectNight(it.day))
+                                                destination = Destination.Sleep
+                                            }
                                             // The notice's Open Settings: the tab opens, and the notice is dismissed.
                                             TodayAction.OpenSettings -> {
                                                 todayViewModel.onAction(it)
@@ -202,6 +253,10 @@ class MainActivity : ComponentActivity() {
                                     modifier = inner,
                                     animate = !reducedMotion(),
                                 )
+                            }
+                            Destination.Sleep -> {
+                                val state by sleepViewModel.uiState.collectAsStateWithLifecycle()
+                                SleepScreen(state = state, onAction = sleepViewModel::onAction, modifier = inner)
                             }
                             Destination.Ring -> {
                                 val state by ringViewModel.uiState.collectAsStateWithLifecycle()

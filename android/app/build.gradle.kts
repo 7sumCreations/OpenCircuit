@@ -58,8 +58,8 @@ android {
         minSdk = 34
         // Explicit: AGP 9 otherwise sets targetSdk to compileSdk.
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.4.1"
+        versionCode = 8
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

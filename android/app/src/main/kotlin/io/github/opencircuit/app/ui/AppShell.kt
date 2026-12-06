@@ -21,11 +21,11 @@ import io.github.opencircuit.app.onboarding.AppNavigation
 import io.github.opencircuit.app.onboarding.Destination
 import java.util.Locale
 
-/** The test tag of a tab in the bottom bar: `tab.today`, `tab.ring`, `tab.settings`. */
+/** The test tag of a tab in the bottom bar: `tab.today`, `tab.sleep`, `tab.ring`, `tab.settings`. */
 fun tabTag(tab: Destination): String = "tab." + tab.name.lowercase(Locale.ROOT)
 
 /**
- * The app after onboarding: [content] above a bottom bar with the three tabs, Today first, each
+ * The app after onboarding: [content] above a bottom bar with the four tabs, Today first, each
  * with its label always shown. [content] gets a modifier that keeps it clear of the bar.
  */
 @Composable
@@ -56,6 +56,7 @@ fun AppShell(current: Destination, onSelect: (Destination) -> Unit, content: @Co
 private object TabIcons {
     fun of(tab: Destination): ImageVector = when (tab) {
         Destination.Today -> today
+        Destination.Sleep -> moon
         Destination.Ring -> ring
         Destination.Settings, Destination.Onboarding -> settings
     }
@@ -70,6 +71,14 @@ private object TabIcons {
         moveTo(7f, 12f); horizontalLineTo(11f); verticalLineTo(16f); horizontalLineTo(7f); close()
         moveTo(7f, 2f); horizontalLineTo(9f); verticalLineTo(5f); horizontalLineTo(7f); close()
         moveTo(15f, 2f); horizontalLineTo(17f); verticalLineTo(5f); horizontalLineTo(15f); close()
+    }
+
+    /** A crescent moon. */
+    private val moon = icon("sleep", PathFillType.NonZero) {
+        moveTo(20f, 14.5f)
+        arcToRelative(8f, 8f, 0f, true, true, -10.5f, -10.5f)
+        arcToRelative(6.5f, 6.5f, 0f, false, false, 10.5f, 10.5f)
+        close()
     }
 
     /** A ring seen from above. */

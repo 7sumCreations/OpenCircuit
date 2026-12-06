@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -169,7 +171,8 @@ class TodayScenariosRenderTest {
         compose.onNodeWithText("62").assertIsDisplayed()
         compose.onNodeWithText("97").assertIsDisplayed()
         compose.onNodeWithText("Measure").assertIsNotEnabled()
-        compose.onNodeWithText("Connect the ring to measure").assertIsDisplayed()
+        // Both Measure buttons (heart rate and SpO2) give the same reason under themselves.
+        compose.onAllNodesWithText("Connect the ring to measure").assertCountEquals(2)
         compose.onNodeWithTag(TODAY_STRIP_TAG).assertDoesNotExist()
         compose.onNodeWithTag(TODAY_OVERDUE_TAG).assertDoesNotExist()
         compose.onNodeWithText("Open Ring").assertDoesNotExist()

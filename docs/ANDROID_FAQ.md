@@ -1,8 +1,9 @@
 # OpenCircuit for Android — questions and answers
 
-Last updated: released 0.4.0, plus fixes merged since that are in the next release — 2026-10-27
+Last updated: for release 0.5.0 — 2026-12-07
 
-Items marked "next release" below are in the code but not in the 0.4.0 APK.
+Items marked "from 0.5.0" are new in this release. Items marked "from 0.4.1" are in 0.4.1 and later,
+but not in the 0.4.0 APK.
 
 Not affiliated with RingConn · not a medical device · no account, no cloud
 
@@ -14,9 +15,13 @@ the details of each screen, see [`ANDROID.md`](ANDROID.md).
 | | What |
 |---|---|
 | Can | Open on a Today screen (from 0.4.0): your latest heart rate and SpO₂ with their age, a readiness score with one line on how today compares with your usual, and eight tiles — heart rate, HRV, resting heart rate, SpO₂, breathing rate, skin temperature, sleep and steps |
-| Can | Turn Today's heart rate live by itself once a sync ends while Today is on screen (never during a sync or your night), and measure SpO₂ with one tap |
-| Can | Open any tile's 14- or 30-day trend against your own usual range, and browse back through every day the app has stored, even while a sync runs |
-| Can | Show each day's estimated calories and four goal rings (steps, active calories, active minutes, sleep), and let you reorder Today's sections and tiles (the order is kept) |
+| Can | Turn Today's heart rate live by itself once a sync ends while Today is on screen (never during a sync or your night), draw a small beating heart while it is live, and measure heart rate or SpO₂ with one tap each (from 0.5.0: Measure heart rate; stopping your own heart-rate measure holds live heart rate off until the next sync) |
+| Can | Open any tile's 1-day, 14-day or 30-day view against your own usual range, with a dashed line across days that have no reading and a dot for each day that has one, and browse back through every day the app has stored, even while a sync runs (from 0.5.0: 1 day, dashed bridges and dots) |
+| Can | Show each day's estimated calories and four goal rings (steps, active calories, active minutes, sleep), put Goals right under readiness, show the readiness card over 14 or 30 days, and let you hide, show and reorder every section and tile with Edit dashboard (the layout is kept) (from 0.5.0) |
+| Can | Open a Sleep tab (from 0.5.0): last night's stages (hypnogram) with a tap-to-read block, the time asleep and in bed, the sleep score, overnight heart rate, HRV, SpO₂, breathing and stress, skin temperature against your usual, movement, and notes when a night is missed, not synced yet, cut short or edited |
+| Can | Browse every stored night on the Sleep tab with previous / next, a strip of recent nights and a calendar, and show eight sleep trend charts over 1 day, 14 or 30 days (from 0.5.0) |
+| Can | Let you edit a night's times, add or edit a nap, and rate how you slept from 1 to 9 on the Sleep tab; an edit is marked "Edited", and each save is a line in Connection details (from 0.5.0) |
+| Can | Use a sleep schedule you set in Settings (bedtime and wake time) for the missed-night and cut-short notes (from 0.5.0) |
 | Can | Keep every reading on the phone for good (from 0.4.0), and show how much space it takes |
 | Can | Find and pair a RingConn Gen 2, Gen 2 Air or Gen 3 over Bluetooth, and reconnect to it |
 | Can | Show the ring's battery, charging state and connection details |
@@ -29,17 +34,20 @@ the details of each screen, see [`ANDROID.md`](ANDROID.md).
 | Can | Write to Health Connect on the phone (from 0.3.0): heart rate, resting heart rate, HRV, blood oxygen, breathing, skin temperature, steps, distance, active calories, basal metabolic rate and sleep, after every sync and on "Write to Health Connect now" — from 0.4.0 only once you turn on "Send to Health Connect" in Settings (it is off until you do) |
 | Can | Write again without duplicates, skip types you did not allow, and retry a failed type on the next sync |
 | Can | Keep what the ring and Measure find live — steps, skin temperature, a Measure's settled heart rate or last SpO₂ — on the phone as they arrive, so closing the app does not lose them, and write them to Health Connect while "Send to Health Connect" is on |
-| Can | Say why Health Connect can't connect when the app is in a private space or another profile without its own Health Connect, instead of showing a dead button (next release) |
-| Can | Show a real Storage count in Copy connection details every time, or say "counting…" or "couldn't count the store (reason)" (next release) |
-| Can | Keep the link closed for as long as you are away when "Disconnect after syncing" is on, and show when it closed under "Closed on leaving" (next release) |
-| Can | Show the Ring tab's last night as "Asleep 7 h 21 m · est. 23:41 → 07:02": time asleep, and an estimated window (next release) |
-| Can't yet | Show bed and wake times on Today, a 1-day view or a dark theme: none exist yet |
+| Can | Say why Health Connect can't connect when the app is in a private space or another profile without its own Health Connect, instead of showing a dead button (from 0.4.1) |
+| Can | Show a real Storage count in Copy connection details every time, or say "counting…" or "couldn't count the store (reason)" (from 0.4.1) |
+| Can | Keep the link closed for as long as you are away when "Disconnect after syncing" is on, and show when it closed under "Closed on leaving" (from 0.4.1) |
+| Can | Show the Ring tab's last night as "Asleep 7 h 21 m · est. 23:41 → 07:02": time asleep, and an estimated window (from 0.4.1) |
+| Can | Draw the app light or dark: Settings → Appearance offers System (follows your phone), Light and Dark; the choice applies at once and is kept. Dark mode is available (from 0.5.0) |
+| Can | Show bed → wake on Today's sleep tile and open that night on the Sleep tab, or the sleep trend when the tile has no night (from 0.5.0) |
+| Can | Write an edited night to Health Connect as one night that replaces the earlier one, add a nap as new sleep there, and replace a nap you edit; with the switch off, the change is queued and written when you turn it on (from 0.5.0) |
 | Can't yet | Use Health Connect inside a GrapheneOS private space; Health Connect may be unavailable there, and the card says so. Install OpenCircuit in your main profile |
 | Can't yet | Tell sleep exactly: sleep and its window are estimates from the ring's readings |
 | Can't yet | Sync in the background. Keep the app open while it syncs; leaving it pauses the sync until you come back |
 | Can't yet | Record steps or skin temperature while the ring is disconnected. They are only recorded (and written to Health Connect) while connected |
 | Can't yet | Write skin temperature on a phone whose Health Connect does not offer it (Android 14). The card says "Not supported on this phone" |
-| Can't yet | Show sleep stages, workouts, strain or intraday charts: Today's sleep tile shows only last night's time asleep and score |
+| Can't yet | Show workouts or strain. Sleep stages and 1-day charts are there from 0.5.0, but every sleep figure stays an estimate |
+| Can't yet | Restore the ring's own reading after you edit a night: an edit has no undo button yet (edit it again to change it) |
 | Can't yet | Log periods, headaches or workouts in the app. Headaches have no Health Connect type and will never be written there |
 | Can't | Read health data from Health Connect: it asks for write permissions only, and reads no data back out of Health Connect. Today shows only what the app itself stored |
 | Can't | Work without Bluetooth, or on a phone older than Android 14 |
@@ -172,17 +180,45 @@ which needs a few days of readings first. Until then the tile counts the days it
 
 **The Health Connect card says "isn't available here". Why?** Android says Health Connect can't be
 used by this profile, which happens when OpenCircuit is installed in a private space or another
-profile that has no Health Connect of its own (this wording is in the next release; 0.4.0 says only
+profile that has no Health Connect of its own (this wording is from 0.4.1; 0.4.0 says only
 that Health Connect is not available). Install OpenCircuit in your main profile, or check that Health
 Connect is installed and enabled for the profile. Your readings stay safe in the app either way.
 
 **What does the sync log mean by "1 record not sent by the ring"?** The ring skipped a single
 record (one 2½-minute stretch) between two syncs, so the app names that rather than "2 min
-missing". Longer gaps still read as the time missing. (Next release.)
+missing". Longer gaps still read as the time missing. (From 0.4.1.)
 
 **Why does a still, calm evening not count as sleep?** Before the ring starts measuring sleep, a
-quiet evening on the sofa can look like sleep. The app no longer counts it. Sleep stays an estimate
-(next release).
+quiet evening on the sofa can look like sleep. The app no longer counts it (from 0.4.1). Sleep stays an
+estimate.
+
+**Is there a dark mode?** Yes, from 0.5.0. Settings → **Appearance** offers System (follows your
+phone), Light and Dark. The choice applies at once and is kept after a restart.
+
+**Where do I see my sleep in detail?** On the Sleep tab (from 0.5.0), the second tab. It shows one
+night at a time: the stages drawn as a hypnogram (tap a block to read it), the time asleep and in bed,
+the score, overnight averages and notes. Use the arrows, the strip of recent nights or **Pick a
+night** to go back; Today's sleep tile opens last night there. Under the notes, **Edit night**, **Add a
+nap** and the nine rating dots let you correct or add to what the ring measured; all of it stays on
+your phone.
+
+**What happens in Health Connect when I edit a night or a nap?** With **Send to Health Connect** on:
+an edited night **replaces** the earlier one (Health Connect gets one session for that night, not
+two); a nap you **add** is written as new sleep; a nap you **edit** replaces that nap. With the switch
+off, nothing is written: the change is kept in OpenCircuit and queued, and goes to Health Connect
+when you turn the switch on.
+
+**Why does Live heart rate say "off until the next sync"?** You tapped **Stop** on a heart-rate
+**Measure** you started. The app respects that and keeps its automatic live heart rate off until the
+next sync finishes (stopping an SpO₂ measure does not do this). Connection details has a line for it.
+
+**What is a hidden tile, and how do I get it back?** **Edit dashboard** on Today has a **Show**
+switch on every section and tile. Hiding only stops it drawing; nothing is deleted. When anything is
+hidden, the bottom of Today says "N hidden · Edit dashboard"; tap it to bring cards back.
+
+**Why are there dashed lines and dots in the trend charts?** A dot marks a day that has a reading, the
+latest day is a filled dot, and a dashed line bridges two days that have a reading across days that
+don't. Nothing is drawn before the first or after the last reading.
 
 **Where is my data?** Only on your phone, in the app's own storage. It is excluded from cloud
 backup and device-to-device transfer. Every reading from the ring is kept for good: nothing is

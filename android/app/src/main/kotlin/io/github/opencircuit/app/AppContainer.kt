@@ -16,6 +16,10 @@ import io.github.opencircuit.app.data.RingAddress
 import io.github.opencircuit.app.data.RememberedRingStore
 import io.github.opencircuit.app.data.SharedPreferencesKeyValues
 import io.github.opencircuit.app.details.DetailsSources
+import io.github.opencircuit.app.details.LiveEvent
+import io.github.opencircuit.app.details.LiveEventKind
+import io.github.opencircuit.app.details.LiveEventLog
+import io.github.opencircuit.app.details.SaveLog
 import io.github.opencircuit.app.details.StorageSource
 import io.github.opencircuit.app.details.storeFileBytes
 import io.github.opencircuit.app.health.HealthAccess
@@ -36,8 +40,14 @@ import io.github.opencircuit.health.JetpackHealthConnect
 import io.github.opencircuit.health.RingDevice
 import io.github.opencircuit.health.WriteGeneration
 import io.github.opencircuit.app.session.RingSessionController
+import io.github.opencircuit.app.settings.AppearanceStore
 import io.github.opencircuit.app.session.RingSessions
 import io.github.opencircuit.app.sync.SessionHistory
+import io.github.opencircuit.app.sleep.SleepEditing
+import io.github.opencircuit.app.sleep.SleepEditor
+import io.github.opencircuit.app.sleep.SleepRepository
+import io.github.opencircuit.app.sleep.SleepScheduleStore
+import io.github.opencircuit.app.sleep.SleepSource
 import io.github.opencircuit.app.today.TodayRepository
 import io.github.opencircuit.app.today.TodaySource
 import io.github.opencircuit.app.sync.StoreHistory
@@ -102,6 +112,16 @@ class AppContainer(context: Context) {
     /** What the Today screen reads, over the app's one database (so every writer's changes reach it). */
     val todaySource: TodaySource = TodayRepository({ database.await() })
 
+    /** What the Sleep tab reads, over the same one database. */
+    val sleepSource: SleepSource = SleepRepository(
+        database = { database.await() },
+        ringIds = { listOfNotNull(rememberedRings.load()?.address?.let { RingAddress.normalized(it) ?: it }) },
+    )
+
+    /** Whether sleep is being written to Health Connect now: the switch is on and the sleep permission is granted. */
+    fun writesSleepToHealthConnect(): Boolean =
+        appPrefs.healthWriteEnabled && io.github.opencircuit.health.HealthPermission.SLEEP in healthAccess.state.value.granted
+
     /**
      * Links to a ring over the phone's Bluetooth (`:ble`'s Android factory). In debug builds the
      * demo ring gets the demo link instead.
@@ -137,6 +157,12 @@ class AppContainer(context: Context) {
         healthNotice.dismiss()
         if (on) healthAccess.refresh() else healthAccess.forget()
     })
+
+    /** The wearer's sleep schedule: Settings edits it, the Sleep tab's notices read it. */
+    val sleepSchedule: SleepScheduleStore = SleepScheduleStore(appPrefs, log, record = { saveLog.record(it) }, wallClock = wallNow)
+
+    /** How the app is drawn (System / Light / Dark): Settings edits it, the theme reads it. A preference, so it leaves no diagnostics line. */
+    val appearance: AppearanceStore = AppearanceStore(appPrefs, log)
 
     /**
      * Health Connect on this phone (the platform's, Android 14 and later); the one client of the
@@ -189,6 +215,31 @@ class AppContainer(context: Context) {
      */
     val healthFlush: HealthFlush = HealthFlush({ launchRepairs.join(); healthWriter.flush() }, appScope, log, enabled = healthSwitch::isOn)
 
+    /** What the wearer saved on the Sleep tab since the app started: Connection details and Copy read it. */
+    val saveLog: SaveLog = SaveLog()
+
+    /** Refused Measure taps and the held live heart rate since the app started: Connection details and Copy read it. */
+    val liveEventLog: LiveEventLog = LiveEventLog()
+
+    /** Notes a live event at the phone's time now. */
+    fun recordLiveEvent(kind: LiveEventKind) = liveEventLog.record(LiveEvent(kind, wallNow()))
+
+    private fun recordHeartRateHeld() = recordLiveEvent(LiveEventKind.HEART_RATE_HELD)
+
+    /**
+     * The Sleep tab's writes (a night edit, a nap, the rating) over the one database. Each asks
+     * Health Connect for a write only through [healthFlush], which does nothing while the switch is off.
+     */
+    val sleepEditor: SleepEditing = SleepEditor(
+        database = { database.await() },
+        ringIds = { listOfNotNull(rememberedRings.load()?.address?.let { RingAddress.normalized(it) ?: it }) },
+        wallClock = wallNow,
+        requestHealthWrite = healthFlush::request,
+        healthOn = healthSwitch::isOn,
+        record = saveLog::record,
+        io = Dispatchers.IO,
+    )
+
     /**
      * Whether Health Connect is there and which WRITE permissions are granted; read now, on each
      * resume, after the permission screen and when the switch turns ON — never while it is OFF.
@@ -223,7 +274,10 @@ class AppContainer(context: Context) {
         rings = rememberedRings,
         companion = companionPairing,
         scope = appScope,
-        newSession = { link, scope -> RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible) },
+        newSession = { link, scope ->
+            // The wearer's Stop on their heart-rate measure holds live heart rate off: one Connection details line.
+            RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible, onLiveHeld = ::recordHeartRateHeld)
+        },
         log = log,
     )
 
@@ -251,6 +305,8 @@ class AppContainer(context: Context) {
             pairingOutcome = companionPairing.lastOutcome,
             scanMatch = (ringScanner as? ScanDiagnostics)?.lastMatch,
             storage = StorageSource({ database.await() }, fileBytes = { storeFileBytes(databaseFile) }, log = log).outcomes(),
+            saves = saveLog.saves,
+            liveEvents = liveEventLog.all,
         )
     }
 
