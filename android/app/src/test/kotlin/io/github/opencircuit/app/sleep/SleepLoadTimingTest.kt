@@ -22,7 +22,9 @@ import kotlin.test.assertTrue
  * window and the notices' inputs) is read by windows, so its time does not follow the history's
  * length. The budget is generous (a slow CI machine must not flake it) but a read of every night on
  * each load, 365 nights of rows, would blow far past it only when it scales, so the test also
- * compares a year against a month.
+ * compares a year against a month. The app's JVM tests link the store's Android variant, which
+ * opens a file only through a `Context`, so this store is the same SQLite in memory; the same
+ * reads over a FILE-backed year are timed in the store's own `SleepWindowReadTimingTest`.
  */
 class SleepLoadTimingTest {
 

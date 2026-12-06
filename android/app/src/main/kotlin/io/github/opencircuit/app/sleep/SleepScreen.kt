@@ -242,10 +242,11 @@ private fun pickerDay(utcMillis: Long): LocalDate = LocalDate.ofEpochDay(Math.fl
 @Composable
 private fun NightStrip(strip: SleepStripUi, onAction: (SleepAction) -> Unit) {
     val index = strip.days.indexOfFirst { it.day == strip.selected }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = StripCentre.firstIndex(index, strip.days.size))
+    // Centre the picked night on open and on every change of pick (not when older days are added before it).
     LaunchedEffect(strip.selected) {
         val i = strip.days.indexOfFirst { it.day == strip.selected }
-        if (i >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == i }) list.scrollToItem((i - 3).coerceAtLeast(0))
+        list.scrollToItem(StripCentre.firstIndex(i, strip.days.size))
     }
     val reachBack = strip.hasEarlier
     LaunchedEffect(list, reachBack) {

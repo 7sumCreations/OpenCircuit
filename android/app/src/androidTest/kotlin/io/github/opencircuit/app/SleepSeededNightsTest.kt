@@ -137,6 +137,9 @@ class SleepSeededNightsTest {
         compose.waitUntil(10_000) { vm.uiState.value.night?.day == LocalDate.parse("2026-12-04") }
         compose.onNodeWithTag(SLEEP_PREVIOUS_TAG).performClick()
         compose.waitUntil(10_000) { vm.uiState.value.night?.day == LocalDate.parse("2026-10-27") }
+        // The strip scrolls the picked night into view (centred), however far back it is.
+        compose.waitUntil(10_000) { compose.count(sleepDayTag(LocalDate.parse("2026-10-27"))) > 0 }
+        compose.onNodeWithTag(sleepDayTag(LocalDate.parse("2026-10-27"))).assertIsDisplayed()
         compose.onNodeWithTag(SLEEP_NEXT_TAG).assertIsDisplayed()
     }
 }
