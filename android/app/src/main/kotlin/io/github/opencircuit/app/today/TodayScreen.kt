@@ -558,6 +558,9 @@ fun todayGoalTag(ring: GoalHistory.Ring): String = "today.goal." + ring.rawValue
 
 private const val GOAL_RINGS = 4
 
+/** From this font scale the hero's two readings stack instead of sharing a row. */
+private const val HERO_STACKED_FONT = 1.3f
+
 /** A goal ring's size at the default font; it grows with the font. */
 private val GOAL_RING_SIZE = 64.dp
 
@@ -577,15 +580,31 @@ private fun Hero(state: TodayUiState, onAction: (TodayAction) -> Unit, animate: 
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Side by side each half is too narrow for a Measure label at a large font (it wraps into
+            // a near-circle), so from this scale the two readings stack and each takes the card's width.
+            val stacked = LocalDensity.current.fontScale >= HERO_STACKED_FONT
+            val heart: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (HeroHeart.shown(state)) BeatingHeart(HeroHeart.bpm(state), animate)
                     HeroReading(state.heartRate, live = state.heartRateLive)
                     HeroMeasureButton(state.hrMeasure, onAction, measure = TodayAction.MeasureHeartRate, tag = TODAY_MEASURE_HR_TAG)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+            val oxygen: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroReading(state.spo2, live = state.spo2Measure.stops)
                     HeroMeasureButton(state.spo2Measure, onAction)
+                }
+            }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    heart(Modifier.fillMaxWidth())
+                    oxygen(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    heart(Modifier.weight(1f))
+                    oxygen(Modifier.weight(1f))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
