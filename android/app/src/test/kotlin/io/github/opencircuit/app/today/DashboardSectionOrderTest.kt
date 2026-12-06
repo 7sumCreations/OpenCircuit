@@ -53,8 +53,9 @@ class DashboardSectionOrderTest {
 
         assertFalse(written.split(",").contains("vitals"), "a retired id must never be written back")
         assertEquals(moved, DashboardSectionOrder.decode(written))
-        // Upstream: .sync (its last section); the last section here is goals.
-        assertEquals(DashboardSection.GOALS, moved.first())
+        // Upstream: .sync (its last section). That saved order is this app's first default, which now
+        // loads as the current default (goals under readiness), so the last section here is calories.
+        assertEquals(DashboardSection.CALORIES, moved.first())
         assertEquals(DashboardSection.entries.toSet(), moved.toSet())
     }
 

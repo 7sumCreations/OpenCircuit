@@ -77,9 +77,9 @@ class TodayOrderTest {
 
         val state = vm.uiState.value
         assertEquals(listOf(Metric.HRV, Metric.HEART_RATE), state.tiles.take(2).map { it.metric }, "the tiles on screen follow the order")
-        assertEquals(listOf(DashboardSection.READINESS, DashboardSection.CALORIES, DashboardSection.METRICS, DashboardSection.GOALS), state.sections)
+        assertEquals(listOf(DashboardSection.READINESS, DashboardSection.GOALS, DashboardSection.CALORIES, DashboardSection.METRICS), state.sections)
         assertEquals("hrv,heart_rate,resting_hr,spo2,respiratory_rate,skin_temp,sleep,steps", values.string("today.tileOrder.v1"))
-        assertEquals("readiness,calories,metrics,goals", values.string("today.sectionOrder.v1"))
+        assertEquals("readiness,goals,calories,metrics", values.string("today.sectionOrder.v1"))
     }
 
     @Test
@@ -88,7 +88,7 @@ class TodayOrderTest {
         runCurrent()
 
         vm.onAction(TodayAction.MoveSection(DashboardSection.READINESS, -1))
-        vm.onAction(TodayAction.MoveSection(DashboardSection.GOALS, +1))
+        vm.onAction(TodayAction.MoveSection(DashboardSection.CALORIES, +1))
         vm.onAction(TodayAction.MoveTile(Metric.STEPS, +1))
         runCurrent()
 
@@ -133,7 +133,7 @@ class TodayOrderTest {
 
         val again = vm(Source()).uiState.value
 
-        assertEquals(listOf(DashboardSection.READINESS, DashboardSection.METRICS, DashboardSection.GOALS, DashboardSection.CALORIES), again.sections)
+        assertEquals(listOf(DashboardSection.GOALS, DashboardSection.READINESS, DashboardSection.METRICS, DashboardSection.CALORIES), again.sections)
         assertEquals(listOf(Metric.SLEEP, Metric.SKIN_TEMP, Metric.STEPS), again.tileOrder.takeLast(3))
         assertEquals(first.uiState.value.tileOrder, again.tileOrder)
     }
@@ -153,6 +153,6 @@ class TodayOrderTest {
 
         assertFalse(vm.uiState.value.editingOrder)
         assertEquals(DashboardSection.entries.toList(), vm.uiState.value.sections)
-        assertEquals("readiness,metrics,calories,goals", values.string("today.sectionOrder.v1"))
+        assertEquals("readiness,goals,metrics,calories", values.string("today.sectionOrder.v1"))
     }
 }
