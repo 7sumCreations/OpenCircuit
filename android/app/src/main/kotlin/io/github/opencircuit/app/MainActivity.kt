@@ -203,6 +203,8 @@ class MainActivity : ComponentActivity() {
                                     animate = !reducedMotion(),
                                 )
                             }
+                            // The Sleep screen arrives with its view model in the next commits.
+                            Destination.Sleep -> Unit
                             Destination.Ring -> {
                                 val state by ringViewModel.uiState.collectAsStateWithLifecycle()
                                 RingScreen(
