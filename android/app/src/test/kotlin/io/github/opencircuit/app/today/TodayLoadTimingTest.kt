@@ -103,6 +103,61 @@ class TodayLoadTimingTest {
         }
     }
 
+    /**
+     * A readiness range (14 or 30 days) prices one day's activity per day with `Calories.dailyEstimate`
+     * over the year-long store. The thirty estimates, on inputs already read, must take at most
+     * [CALORIES_RANGE_BUDGET_MS] at the median of seven runs (a phone is about three times slower than
+     * this host, and the range must fit 250 ms there). The thirty day reads are timed beside it for
+     * the record. Written to `app/build/reports/calories-range-timing.txt`.
+     */
+    @Test
+    fun thirtyDaysOfCaloriesAreWithinBudget() = runBlocking {
+        val db = StoreFactory.openInMemory()
+        try {
+            val now = today.atTime(10, 0).atZone(zone).toInstant()
+            seed(LocalStore(db), SleepStore(db), now)
+            val store = LocalStore(db)
+            val profile = io.github.opencircuit.ringkit.UserProfile(
+                age = 35, weightKg = 70.0, heightCm = 175.0, sex = io.github.opencircuit.ringkit.BiologicalSex.MALE,
+            )
+            val range = (0 until 30).map { today.minusDays(it.toLong()) }
+            var inputs = emptyList<io.github.opencircuit.store.DayActivityInputs>()
+            val readMs = timed { inputs = range.map { store.dayActivityInputs(it, zone) } }
+
+            fun estimateAll(): Double = inputs.sumOf { day ->
+                io.github.opencircuit.ringkit.Calories.dailyEstimate(
+                    day.heartRate, (day.steps ?: 0L).toInt(), profile, day.sleepWindow, day.stepWindows,
+                    day.day.atStartOfDay(zone).toInstant(),
+                ).activeKcal
+            }
+            val warmUp = estimateAll()
+            val runs = (1..7).map {
+                val t0 = System.nanoTime()
+                val kcal = estimateAll()
+                assertEquals(warmUp, kcal, 1e-9, "the same inputs price the same")
+                (System.nanoTime() - t0) / 1_000_000
+            }.sorted()
+            val median = runs[3]
+
+            assertEquals(30, inputs.size)
+            assertTrue(inputs.all { it.heartRate.isNotEmpty() }, "every day of the fixture has heart rate to price")
+            assertTrue(warmUp > 0.0, "the fixture produces real active energy, so the timing prices real work")
+
+            val report = buildString {
+                appendLine("30 x Calories.dailyEstimate over a $days-day store (JVM host)")
+                appendLine("30 day reads (dayActivityInputs): $readMs ms")
+                appendLine("30 estimates, 7 runs sorted: ${runs.joinToString(", ")} ms; median $median ms")
+                appendLine("budget: $CALORIES_RANGE_BUDGET_MS ms")
+            }
+            println(report)
+            File("build/reports").mkdirs()
+            File("build/reports/calories-range-timing.txt").writeText(report)
+            assertTrue(median <= CALORIES_RANGE_BUDGET_MS, "30 daily estimates took $median ms (median), over the $CALORIES_RANGE_BUDGET_MS ms budget")
+        } finally {
+            db.close()
+        }
+    }
+
     private inline fun timed(block: () -> Unit): Long {
         val t0 = System.nanoTime()
         block()
@@ -167,5 +222,8 @@ class TodayLoadTimingTest {
     private companion object {
         /** Today's first frame from stored data on the JVM host (the plan's latency budget). */
         const val BUDGET_MS = 250L
+
+        /** Thirty daily calorie estimates on the JVM host (the range readiness is built from them). */
+        const val CALORIES_RANGE_BUDGET_MS = 80L
     }
 }
