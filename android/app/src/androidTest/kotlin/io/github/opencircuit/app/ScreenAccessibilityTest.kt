@@ -240,9 +240,9 @@ class ScreenAccessibilityTest {
         // Down every tile's row and the last section's, to "Reset to default order".
         checkTodayDownTo(
             TodayTile.Metric.entries.map { hasTestTag(todayOrderRowTag(it.name.lowercase(Locale.ROOT))) } +
-                hasTestTag(todayOrderRowTag(DashboardSection.GOALS.rawValue)) + hasText("Reset to default order"),
+                hasTestTag(todayOrderRowTag(DashboardSection.CALORIES.rawValue)) + hasText("Reset to default order"),
         )
-        val expected = listOf("Move Readiness down", "Move Heart rate down", "Move Steps up", "Move Goals up", "Reset to default order", TODAY_EDIT_ORDER_TAG)
+        val expected = listOf("Move Readiness down", "Move Heart rate down", "Move Steps up", "Move Calories up", "Reset to default order", TODAY_EDIT_ORDER_TAG)
         assertEquals(emptyList<String>(), expected - checked)
     }
 

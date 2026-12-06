@@ -48,6 +48,12 @@ interface AppPrefs {
     /** Saves Today's tile order; false when the file could not be written. */
     fun setTodayTileOrder(order: String): Boolean
 
+    /** The sections and tiles hidden on Today as saved (`today.hidden.v1`); null when none is saved or the value is not a string. */
+    val todayHidden: String?
+
+    /** Saves what is hidden on Today; false when the file could not be written. */
+    fun setTodayHidden(hidden: String): Boolean
+
     /**
      * Settings' "Send to Health Connect" switch (`health.write.enabled.v1`). OFF until the user turns
      * it on — on a fresh install and on an install upgraded from a version without the switch alike —
@@ -107,6 +113,10 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
 
     override fun setTodayTileOrder(order: String): Boolean = values.putString(TODAY_TILE_ORDER, order)
 
+    override val todayHidden: String? get() = values.string(TODAY_HIDDEN)
+
+    override fun setTodayHidden(hidden: String): Boolean = values.putString(TODAY_HIDDEN, hidden)
+
     // Missing or damaged reads as OFF: data goes to Health Connect only after the user turned it on.
     override val healthWriteEnabled: Boolean get() = values.boolean(HEALTH_WRITE_ENABLED) == true
 
@@ -161,6 +171,7 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
         const val DISCONNECT_AFTER_SYNC = "sync.disconnectAfter.v1"
         const val TODAY_SECTION_ORDER = "today.sectionOrder.v1"
         const val TODAY_TILE_ORDER = "today.tileOrder.v1"
+        const val TODAY_HIDDEN = "today.hidden.v1"
         const val HEALTH_WRITE_ENABLED = "health.write.enabled.v1"
         const val HEALTH_UPGRADE_NOTICE_DISMISSED = "health.upgradeNotice.dismissed.v1"
     }

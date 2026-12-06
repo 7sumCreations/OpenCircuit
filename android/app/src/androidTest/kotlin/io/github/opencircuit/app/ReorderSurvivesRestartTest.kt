@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -17,9 +19,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.opencircuit.app.data.PrefsAppPrefs
 import io.github.opencircuit.app.data.SharedPreferencesKeyValues
+import io.github.opencircuit.app.today.DashboardHidden
 import io.github.opencircuit.app.today.DashboardSection
 import io.github.opencircuit.app.today.TODAY_EDIT_ORDER_TAG
+import io.github.opencircuit.app.today.TODAY_HIDDEN_HINT_TAG
 import io.github.opencircuit.app.today.TODAY_LIST_TAG
+import io.github.opencircuit.app.today.TodayAction
 import io.github.opencircuit.app.today.TodayRepository
 import io.github.opencircuit.app.today.TodayScreen
 import io.github.opencircuit.app.today.TodayTile
@@ -120,7 +125,7 @@ class ReorderSurvivesRestartTest {
         current = viewModel(store)
         compose.waitForIdle()
         val first = current.uiState.value
-        assertEquals(listOf(DashboardSection.READINESS, DashboardSection.CALORIES, DashboardSection.METRICS, DashboardSection.GOALS), first.sections)
+        assertEquals(listOf(DashboardSection.READINESS, DashboardSection.GOALS, DashboardSection.CALORIES, DashboardSection.METRICS), first.sections)
         assertEquals(listOf(TodayTile.Metric.HRV, TodayTile.Metric.HEART_RATE), first.tileOrder.take(2))
 
         compose.waitUntil(10_000) { !current.uiState.value.loading }
@@ -133,6 +138,36 @@ class ReorderSurvivesRestartTest {
         compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasTestTag(todayOrderRowTag("metrics")))
         compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasTestTag(todayOrderRowTag("calories")))
         assertTrue("Calories is listed above the tiles", top(todayOrderRowTag("calories")) < top(todayOrderRowTag("metrics")))
+    }
+
+    /** What is hidden is saved the same way: after a restart the tile is still not drawn and the hint still counts it. */
+    @Test
+    fun aHiddenTileAndSectionStayHiddenAfterARestart() {
+        val store = runBlocking { StoreFactory.openInMemory().also { db = it } }
+        var current by mutableStateOf(viewModel(store))
+        compose.setContent {
+            OpenCircuitTheme {
+                val vm = current
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                TodayScreen(state, onAction = vm::onAction)
+            }
+        }
+        compose.waitUntil(10_000) { !current.uiState.value.loading }
+
+        compose.runOnUiThread {
+            current.onAction(TodayAction.SetTileHidden(TodayTile.Metric.SKIN_TEMP, hidden = true))
+            current.onAction(TodayAction.SetSectionHidden(DashboardSection.CALORIES, hidden = true))
+        }
+        compose.waitForIdle()
+
+        // The restart: a new view model over a new preferences object on the same file.
+        current = viewModel(store)
+        compose.waitForIdle()
+        assertEquals(DashboardHidden(sections = setOf(DashboardSection.CALORIES), tiles = setOf(TodayTile.Metric.SKIN_TEMP)), current.uiState.value.hidden)
+        compose.waitUntil(10_000) { !current.uiState.value.loading }
+        compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasTestTag(TODAY_HIDDEN_HINT_TAG))
+        compose.onNodeWithTag(TODAY_HIDDEN_HINT_TAG).assertTextEquals("2 hidden · Edit dashboard")
+        assertEquals(0, compose.onAllNodesWithTag(todayTileTag(TodayTile.Metric.SKIN_TEMP)).fetchSemanticsNodes().size)
     }
 
     private companion object {

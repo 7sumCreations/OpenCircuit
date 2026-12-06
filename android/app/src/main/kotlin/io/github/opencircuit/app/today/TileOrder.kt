@@ -26,7 +26,7 @@ object TileOrder {
         return order.toMutableList().apply { add(to, removeAt(from)) }
     }
 
-    private fun idOf(metric: TodayTile.Metric): String = metric.name.lowercase(Locale.ROOT)
+    internal fun idOf(metric: TodayTile.Metric): String = metric.name.lowercase(Locale.ROOT)
 }
 
 /**

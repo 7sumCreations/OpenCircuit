@@ -35,6 +35,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -127,6 +128,12 @@ sealed interface TodayAction {
 
     /** Back to the default order of sections and tiles. */
     data object ResetOrder : TodayAction
+
+    /** Hide ([hidden]) or show a whole section. */
+    data class SetSectionHidden(val section: DashboardSection, val hidden: Boolean) : TodayAction
+
+    /** Hide ([hidden]) or show one tile. */
+    data class SetTileHidden(val metric: TodayTile.Metric, val hidden: Boolean) : TodayAction
 
     /** The Health Connect notice's Dismiss. */
     data object DismissHealthNotice : TodayAction
@@ -233,12 +240,14 @@ private fun DayPage(
             editOrder(state, onAction)
             return@LazyVerticalGrid
         }
-        for (section in state.sections) when (section) {
+        val hidden = state.hidden
+        for (section in state.sections.filter { it !in hidden.sections }) when (section) {
             DashboardSection.READINESS -> wide("readiness") { ReadinessCard(state.readiness.takeIf { ours }, readinessSweep, animate, state.readinessDays, state.readinessRange.takeIf { ours }, onAction) }
+            // Every tile hidden draws nothing here (not placeholders): the hint below says what is hidden.
             DashboardSection.METRICS -> if (!ours || state.tiles.isEmpty()) {
-                items(TodayTile.Metric.entries.size, key = { "placeholder.$it" }) { TilePlaceholder(fontScale) }
+                items(TodayTile.Metric.entries.size - hidden.tiles.size, key = { "placeholder.$it" }) { TilePlaceholder(fontScale) }
             } else {
-                items(state.tiles, key = { it.metric.name }) { tile ->
+                items(state.tiles.filter { it.metric !in hidden.tiles }, key = { it.metric.name }) { tile ->
                     // The sleep tile opens that night on the Sleep tab; every other tile opens its trend.
                     val shown = state.day
                     val open: TodayAction = if (tile.metric == TodayTile.Metric.SLEEP && shown != null) TodayAction.OpenSleep(shown) else TodayAction.OpenDetail(tile.metric)
@@ -247,6 +256,24 @@ private fun DayPage(
             }
             DashboardSection.CALORIES -> wide("calories") { CaloriesCard(state.calories.takeIf { ours }) }
             DashboardSection.GOALS -> wide("goals") { GoalsCard(state.goals.takeIf { ours }) }
+        }
+        // A hidden card is never a mystery: the page ends by saying how many, and where to bring them back.
+        if (hidden.count > 0 && !state.loading) wide("hiddenHint") { HiddenHint(hidden.count, onAction) }
+    }
+}
+
+/** The tag of the "N hidden · Edit dashboard" hint at the bottom of Today. */
+const val TODAY_HIDDEN_HINT_TAG = "today.hiddenHint"
+
+/** The hint's words: how many cards are hidden, and the way back. */
+fun hiddenHintText(count: Int): String = "$count hidden · Edit dashboard"
+
+/** "N hidden · Edit dashboard": a tap opens Edit dashboard, where the switches bring cards back. */
+@Composable
+private fun HiddenHint(count: Int, onAction: (TodayAction) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        TextButton(onClick = { onAction(TodayAction.EditOrder(true)) }, modifier = Modifier.testTag(TODAY_HIDDEN_HINT_TAG)) {
+            Text(hiddenHintText(count))
         }
     }
 }
@@ -280,28 +307,39 @@ const val HEALTH_NOTICE_TITLE = "Health Connect export is now off"
 const val HEALTH_NOTICE_BODY =
     "Sending readings to Health Connect is now off by default. Turn it on in Settings if you want it. What was already written stays in Health Connect."
 
-/** "Edit order" (or "Done" while it is on) at the end of a row above the sections. */
+/** "Edit dashboard" (or "Done" while it is on) at the end of a row above the sections. */
 @Composable
 private fun OrderBar(editing: Boolean, onAction: (TodayAction) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (editing) "Move sections and tiles with the arrows" else "",
+            if (editing) "Move with the arrows; the switches show or hide" else "",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = { onAction(TodayAction.EditOrder(!editing)) }, modifier = Modifier.testTag(TODAY_EDIT_ORDER_TAG)) {
-            Text(if (editing) "Done" else "Edit order")
+            Text(if (editing) "Done" else EDIT_DASHBOARD)
         }
     }
 }
 
+/** The button that opens Edit dashboard. */
+const val EDIT_DASHBOARD = "Edit dashboard"
+
 /**
- * Edit order: each section, and under the tiles' section each tile, as a row with Move up and Move
+ * Edit dashboard: the hero first, "Always shown", with a switch that cannot be turned off; then each
+ * section, and under the tiles' section each tile, as a row with a Show switch and Move up and Move
  * down buttons (a single tap each — no drag needed), the first's up and the last's down disabled;
- * then "Reset to default order".
+ * then "Reset to default order". Hiding never deletes data: it only stops the card drawing.
  */
 private fun LazyGridScope.editOrder(state: TodayUiState, onAction: (TodayAction) -> Unit) {
+    wide("edit.hero") {
+        OrderRow(
+            "Hero (heart rate, SpO₂)", indent = false, tag = todayOrderRowTag(HERO_ID), place = "",
+            canUp = false, canDown = false, onUp = {}, onDown = {},
+            shown = true, onShown = null,
+        )
+    }
     state.sections.forEachIndexed { i, section ->
         val name = sectionName(section)
         wide("edit.section.${section.rawValue}") {
@@ -309,6 +347,7 @@ private fun LazyGridScope.editOrder(state: TodayUiState, onAction: (TodayAction)
                 name, indent = false, tag = todayOrderRowTag(section.rawValue), place = "${i + 1} of ${state.sections.size}",
                 canUp = i > 0, canDown = i < state.sections.size - 1,
                 onUp = { onAction(TodayAction.MoveSection(section, -1)) }, onDown = { onAction(TodayAction.MoveSection(section, +1)) },
+                shown = section !in state.hidden.sections, onShown = { onAction(TodayAction.SetSectionHidden(section, hidden = !it)) },
             )
         }
         if (section == DashboardSection.METRICS) {
@@ -319,6 +358,7 @@ private fun LazyGridScope.editOrder(state: TodayUiState, onAction: (TodayAction)
                         title, indent = true, tag = todayOrderRowTag(metric.name.lowercase(Locale.ROOT)), place = "${j + 1} of ${state.tileOrder.size}",
                         canUp = j > 0, canDown = j < state.tileOrder.size - 1,
                         onUp = { onAction(TodayAction.MoveTile(metric, -1)) }, onDown = { onAction(TodayAction.MoveTile(metric, +1)) },
+                        shown = metric !in state.hidden.tiles, onShown = { onAction(TodayAction.SetTileHidden(metric, hidden = !it)) },
                     )
                 }
             }
@@ -329,22 +369,55 @@ private fun LazyGridScope.editOrder(state: TodayUiState, onAction: (TodayAction)
     }
 }
 
+/** The hero's row id in Edit dashboard. */
+private const val HERO_ID = "hero"
+
+/** The tag of one row's Show switch, by the row's id ("goals", "heart_rate", "hero"). */
+fun todayShowTag(id: String): String = "today.show.$id"
+
 /**
- * One row of Edit order: the name, then Move up and Move down (48 dp each, labelled with the name).
- * Each button also states the row's [place] ("2 of 8"): the row is keyed, so after a move the
- * button keeps its focus and a screen reader hears the new place.
+ * One row of Edit dashboard: the name, its Show switch ([onShown] null: always shown — the switch is on
+ * and cannot be changed), then Move up and Move down (48 dp each, labelled with the name). Each move
+ * button also states the row's [place] ("2 of 8"): the row is keyed, so after a move the button keeps
+ * its focus and a screen reader hears the new place. The hero has no move buttons: it always leads.
  */
 @Composable
-private fun OrderRow(name: String, indent: Boolean, tag: String, place: String, canUp: Boolean, canDown: Boolean, onUp: () -> Unit, onDown: () -> Unit) {
+private fun OrderRow(
+    name: String,
+    indent: Boolean,
+    tag: String,
+    place: String,
+    canUp: Boolean,
+    canDown: Boolean,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    shown: Boolean,
+    onShown: ((Boolean) -> Unit)?,
+) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(start = if (indent) 24.dp else 0.dp).testTag(tag),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = if (indent) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            OrderButton("↑", "Move $name up", place, canUp, onUp)
-            OrderButton("↓", "Move $name down", place, canDown, onDown)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    name,
+                    style = if (indent) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall,
+                    color = if (shown) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onShown == null) Text("Always shown", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = shown,
+                onCheckedChange = onShown,
+                enabled = onShown != null,
+                modifier = Modifier.testTag(todayShowTag(tag.removePrefix("today.order."))).semantics { contentDescription = "Show $name" },
+            )
+            if (onShown != null) {
+                OrderButton("↑", "Move $name up", place, canUp, onUp)
+                OrderButton("↓", "Move $name down", place, canDown, onDown)
+            }
         }
     }
 }

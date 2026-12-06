@@ -98,6 +98,8 @@ data class TodayUiState(
     val tileOrder: List<TodayTile.Metric> = TodayTile.Metric.entries.toList(),
     /** Edit order is on: the page lists sections and tiles with move buttons instead of the cards. */
     val editingOrder: Boolean = false,
+    /** The sections and tiles the wearer has hidden, as saved (read before the first frame). */
+    val hidden: DashboardHidden = DashboardHidden(),
     /** The one-time "Health Connect export is now off" notice shows (on today's page only). */
     val healthNotice: Boolean = false,
 )

@@ -72,6 +72,9 @@ class TodayViewModel(
         TodayOrder(DashboardSectionOrder.decode(prefs?.todaySectionOrder.orEmpty()), TileOrder.decode(prefs?.todayTileOrder)),
     )
 
+    /** What is hidden, read here too so the first state already has it. */
+    private val hidden = MutableStateFlow(DashboardVisibility.decode(prefs?.todayHidden))
+
     /** Edit order is on. */
     private val editing = MutableStateFlow(false)
 
@@ -94,6 +97,8 @@ class TodayViewModel(
             is TodayAction.MoveSection -> reorder { it.copy(sections = moved(it.sections, action.section, action.by)) }
             is TodayAction.MoveTile -> reorder { it.copy(tiles = TileOrder.moved(it.tiles, action.metric, action.by)) }
             TodayAction.ResetOrder -> reorder { TodayOrder(DashboardSectionOrder.decode(""), TileOrder.decode(null)) }
+            is TodayAction.SetSectionHidden -> hide { it.withSection(action.section, action.hidden) }
+            is TodayAction.SetTileHidden -> hide { it.withTile(action.metric, action.hidden) }
             // Open Settings from the notice dismisses it too; the host opens the tab.
             TodayAction.DismissHealthNotice, TodayAction.OpenSettings -> healthNotice?.dismiss()
         }
@@ -119,6 +124,19 @@ class TodayViewModel(
         if (next.sections != before.sections) saved = p.setTodaySectionOrder(DashboardSectionOrder.encode(next.sections))
         if (next.tiles != before.tiles) saved = p.setTodayTileOrder(TileOrder.encode(next.tiles)) && saved
         if (!saved) log("Today could not save its order")
+    }
+
+    /**
+     * Applies [change] to what is hidden and saves it — only when it changed anything. A failed save
+     * keeps the change for this run and says so in the log; a saved one writes no line (layout is a
+     * preference, not data).
+     */
+    private fun hide(change: (DashboardHidden) -> DashboardHidden) {
+        val before = hidden.value
+        val next = hidden.updateAndGet(change)
+        if (next == before) return
+        val p = prefs ?: return
+        if (!p.setTodayHidden(DashboardVisibility.encode(next))) log("Today could not save what is hidden")
     }
 
     private fun today(): LocalDate = LocalDate.ofInstant(wallClock(), zone())
@@ -198,7 +216,7 @@ class TodayViewModel(
             }
         val opened = combine(detailUi, readinessUi) { d, r -> d to r }
         val notice: Flow<Boolean> = healthNotice?.visible ?: flowOf(false)
-        val arrangement = combine(order, editing, notice) { o, e, n -> Arrangement(o, e, n) }
+        val arrangement = combine(order, editing, notice, hidden) { o, e, n, h -> Arrangement(o, e, n, h) }
         val browsing = combine(picked, marks, opened, arrangement) { p, m, (d, r), a -> Browsing(p, m, d, a, r.first, r.second) }
         uiState = combine(loads, parts, dashboard, ticks, browsing) { s, parts, built, _, b ->
             ordered(
@@ -206,7 +224,7 @@ class TodayViewModel(
                     .copy(detail = b.detail, readinessDays = b.readinessDays, readinessRange = b.readinessRange),
                 b.arrangement,
             )
-        }.stateIn(scope, SharingStarted.Eagerly, ordered(TodayUiState(), Arrangement(order.value, editing = false, notice = healthNotice?.visible?.value == true)))
+        }.stateIn(scope, SharingStarted.Eagerly, ordered(TodayUiState(), Arrangement(order.value, editing = false, notice = healthNotice?.visible?.value == true, hidden = hidden.value)))
     }
 
     /** What the user chose on Today besides the stored data: the picked day, the marks, the open detail, the page's arrangement, and readiness's range. */
@@ -220,13 +238,14 @@ class TodayViewModel(
     )
 
     /** The saved order, Edit order, and whether the one-time Health Connect notice shows. */
-    private data class Arrangement(val order: TodayOrder, val editing: Boolean, val notice: Boolean)
+    private data class Arrangement(val order: TodayOrder, val editing: Boolean, val notice: Boolean, val hidden: DashboardHidden)
 
     /** [state] with the saved order, Edit order and the notice (its tiles are already in that order: the dashboard sorted them). */
     private fun ordered(state: TodayUiState, arrangement: Arrangement): TodayUiState = state.copy(
         sections = arrangement.order.sections,
         tileOrder = arrangement.order.tiles,
         editingOrder = arrangement.editing,
+        hidden = arrangement.hidden,
         healthNotice = arrangement.notice,
     )
 

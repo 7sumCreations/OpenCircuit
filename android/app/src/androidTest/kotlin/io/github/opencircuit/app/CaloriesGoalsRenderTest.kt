@@ -142,8 +142,8 @@ class CaloriesGoalsRenderTest {
         compose.onNodeWithContentDescription("Move Readiness down").assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasContentDescription("Move HRV up"))
         compose.onNodeWithContentDescription("Move HRV up").assertIsEnabled().performClick()
-        compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasContentDescription("Move Goals down"))
-        compose.onNodeWithContentDescription("Move Goals down").assertIsNotEnabled()
+        compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasContentDescription("Move Calories down"))
+        compose.onNodeWithContentDescription("Move Calories down").assertIsNotEnabled()
 
         assertEquals(
             listOf<TodayAction>(TodayAction.MoveSection(io.github.opencircuit.app.today.DashboardSection.READINESS, +1), TodayAction.MoveTile(TodayTile.Metric.HRV, -1)),
