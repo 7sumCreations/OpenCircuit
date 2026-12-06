@@ -1,9 +1,11 @@
 package io.github.opencircuit.app.today
 
 import io.github.opencircuit.ringkit.HRSample
+import io.github.opencircuit.ringkit.IntradaySeries
 import io.github.opencircuit.ringkit.QuantitySample
 import io.github.opencircuit.ringkit.RestingHR
 import io.github.opencircuit.ringkit.SleepEdit
+import io.github.opencircuit.ringkit.SleepSegment
 import io.github.opencircuit.ringkit.TrendsEngine
 import io.github.opencircuit.store.DailySteps
 import io.github.opencircuit.store.DaytimeTemperature
@@ -21,6 +23,23 @@ data class TodayNight(
     val skinTempC: Double,
     val inBedStart: Instant,
     val inBedEnd: Instant,
+    /** The night's stored timeline (the shown day's 1 day sleep view draws it); empty when none was recorded. */
+    val hypnogram: List<SleepSegment> = emptyList(),
+)
+
+/**
+ * The readings of the ONE day a detail shows, kept raw for its 1 day view: each metric's points in
+ * display units (SpO₂ in percent), the day's step deltas and its night's timeline. Empty when no day
+ * was asked for.
+ */
+data class DayIntraday(
+    val heartRate: List<IntradaySeries.Point> = emptyList(),
+    val hrv: List<IntradaySeries.Point> = emptyList(),
+    val spo2: List<IntradaySeries.Point> = emptyList(),
+    val respiratoryRate: List<IntradaySeries.Point> = emptyList(),
+    val skinTemp: List<IntradaySeries.Point> = emptyList(),
+    val steps: List<StepSample> = emptyList(),
+    val hypnogram: List<SleepSegment> = emptyList(),
 )
 
 /** What the dashboard reads from the store for one window: bounded reads, oldest first. */
@@ -51,6 +70,8 @@ data class TodayTrends(
     val nightKeys: Set<Instant> = emptySet(),
     /** The window's stored nights as read: the Sleep goal ring credits the one that ended on its day. */
     val nights: List<TodayNight> = emptyList(),
+    /** The shown day's raw readings, for the detail's 1 day range. */
+    val intraday: DayIntraday = DayIntraday(),
 ) {
     companion object {
 
@@ -61,7 +82,7 @@ data class TodayTrends(
          * (`TrendsEngine.MIN_VALID_HR`); 0 on a night's summary means not measured. Days are calendar
          * days in [zone]. Pure.
          */
-        fun of(inputs: TodayWindowInputs, zone: ZoneId): TodayTrends {
+        fun of(inputs: TodayWindowInputs, zone: ZoneId, shownDay: LocalDate? = null): TodayTrends {
             fun dayOf(t: Instant): LocalDate = LocalDate.ofInstant(t, zone)
             val nightsByDay = inputs.nights.associateBy { dayOf(it.night) }
             val stepsByDay = inputs.dailies.associate { dayOf(it.day) to it.steps.coerceIn(0, Int.MAX_VALUE.toLong()).toInt() }
@@ -103,7 +124,31 @@ data class TodayTrends(
                 inputs.hr.maxOfOrNull { it.start }, inputs.hrv.maxOfOrNull { it.start }, inputs.spo2.maxOfOrNull { it.start },
                 inputs.rr.maxOfOrNull { it.start }, inputs.dayTemps.maxOfOrNull { it.time }, inputs.stepDeltas.maxOfOrNull { it.end },
             ).maxOrNull()
-            return TodayTrends(points, restingHR, ranges, newest, nightsByDay.keys.map { it.atStartOfDay(zone).toInstant() }.toSet(), inputs.nights)
+            val intraday = shownDay?.let { intradayOf(inputs, it, zone, nightsByDay[it]) } ?: DayIntraday()
+            return TodayTrends(points, restingHR, ranges, newest, nightsByDay.keys.map { it.atStartOfDay(zone).toInstant() }.toSet(), inputs.nights, intraday)
+        }
+
+        /** [day]'s own readings out of the window (the day's local bounds in [zone]), in display units, oldest first. */
+        private fun intradayOf(inputs: TodayWindowInputs, day: LocalDate, zone: ZoneId, night: TodayNight?): DayIntraday {
+            val from = day.atStartOfDay(zone).toInstant()
+            val to = day.plusDays(1).atStartOfDay(zone).toInstant()
+            fun points(source: List<QuantitySample>, scale: Double = 1.0, above: Double = 0.0) = source
+                .filter { !it.start.isBefore(from) && it.start.isBefore(to) && it.value.isFinite() && it.value > above }
+                .sortedBy { it.start }
+                .map { IntradaySeries.Point(it.start, it.value * scale) }
+            return DayIntraday(
+                heartRate = points(inputs.hr, above = TrendsEngine.MIN_VALID_HR),
+                hrv = points(inputs.hrv),
+                // Blood oxygen is stored as a fraction and shown as a percent.
+                spo2 = points(inputs.spo2, scale = 100.0),
+                respiratoryRate = points(inputs.rr),
+                skinTemp = inputs.dayTemps
+                    .filter { !it.time.isBefore(from) && it.time.isBefore(to) && it.celsius.isFinite() }
+                    .sortedBy { it.time }
+                    .map { IntradaySeries.Point(it.time, it.celsius) },
+                steps = inputs.stepDeltas.filter { it.end.isAfter(from) && it.start.isBefore(to) },
+                hypnogram = night?.hypnogram.orEmpty(),
+            )
         }
 
         /** The mean of the values above [minValue] whose start is inside [window] (both ends included, as `DateInterval.contains`). */

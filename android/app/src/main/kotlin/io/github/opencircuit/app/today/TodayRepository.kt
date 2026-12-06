@@ -78,7 +78,7 @@ class TodayRepository(
         TodayStored(
             heartRate = store.latestSample(MetricKind.HEART_RATE),
             spo2 = store.latestSample(MetricKind.SPO2),
-            trends = TodayTrends.of(window(store, sleep, day, zone, windowDays), zone),
+            trends = TodayTrends.of(window(store, sleep, day, zone, windowDays), zone, shownDay = day),
             day = day,
             windowDays = windowDays,
             // The oldest of each kind, by its (kind, start) index: one row each, whatever is kept.
@@ -100,7 +100,7 @@ class TodayRepository(
         val end = day.plusDays(1).atStartOfDay(zone).toInstant()
         return TodayWindowInputs(
             nights = sleep.sleepSummaries(first, end).map {
-                TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.currentInBedStart, it.currentInBedEnd)
+                TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.currentInBedStart, it.currentInBedEnd, it.hypnogram)
             },
             dailies = store.dailies(first, end),
             hr = store.samples(MetricKind.HEART_RATE, readingsFrom, end),

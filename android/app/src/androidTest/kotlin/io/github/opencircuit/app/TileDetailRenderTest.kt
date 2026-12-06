@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.opencircuit.app.today.TODAY_DETAIL_CHART_TAG
+import io.github.opencircuit.app.today.TODAY_DETAIL_NOTE_TAG
+import io.github.opencircuit.app.ui.charts.TREND_LEGEND_TAG
 import io.github.opencircuit.app.today.TODAY_DETAIL_STATS_TAG
 import io.github.opencircuit.app.today.TODAY_DETAIL_TABLE_TAG
 import io.github.opencircuit.app.today.TODAY_DETAIL_TAG
@@ -139,6 +141,54 @@ class TileDetailRenderTest {
         // Not scrolled back to the top: the list kept its place under the trend.
         compose.onNodeWithTag(steps).assertIsDisplayed()
     }
+
+    /** A detail for [metric] over [inputs], built the way the screen does: the shown day's own readings kept for 1 day. */
+    private fun stateFor(metric: TodayTile.Metric, days: Int, inputs: TodayWindowInputs): TodayUiState {
+        val trends = TodayTrends.of(inputs, zone, today)
+        val base = TodayPresenter.present(TodayInput(TodayStored(trends = trends), TodaySession(link = LinkState.Authenticated), now, zone))
+        return base.copy(detail = TileDetailPresenter.present(trends, metric, days, today, now, zone))
+    }
+
+    private fun fiveMinuteHeartRate(): List<QuantitySample> =
+        (0 until 288).map { QuantitySample(kind = MetricKind.HEART_RATE, start = today.atStartOfDay(zone).toInstant().plusSeconds(it * 300L), value = 60.0 + it % 7) }
+
+    @Test
+    fun oneDayDrawsTheDaysHeartRateWithItsReadingCountAndNoDailyLegend() {
+        val s = stateFor(TodayTile.Metric.HEART_RATE, 1, TodayWindowInputs(hr = fiveMinuteHeartRate()))
+        show(s)
+        compose.onNodeWithText("1 day").assertIsSelected()
+        compose.onNodeWithText("Heart rate (bpm), through the day").assertIsDisplayed()
+        compose.onNodeWithTag(TODAY_DETAIL_CHART_TAG).assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(s.detail!!.description)))
+        compose.onNodeWithText("288 readings").assertIsDisplayed()
+        compose.onNodeWithTag(TREND_LEGEND_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun theDailyRangesExplainTheDashedBridgeAndTheTwoDotsInWords() {
+        show(state(14))
+        compose.onNodeWithTag(TREND_LEGEND_TAG).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Dashed line: no reading between two days that have one").assertIsDisplayed()
+        compose.onNodeWithText("Outlined dot: a day with a reading").assertIsDisplayed()
+        compose.onNodeWithText("Filled dot: the latest day").assertIsDisplayed()
+    }
+
+    private fun stepsSentenceShowsOn(days: Int) {
+        val start = today.atStartOfDay(zone).toInstant().plusSeconds(8 * 3_600L)
+        val steps = listOf(io.github.opencircuit.store.StepSample(start, start.plusSeconds(600), 400, false))
+        show(stateFor(TodayTile.Metric.STEPS, days, TodayWindowInputs(stepDeltas = steps)))
+        compose.onNodeWithTag(TODAY_DETAIL_NOTE_TAG).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Counts steps only while the ring is connected to this phone.").assertIsDisplayed()
+    }
+
+    @Test
+    fun theStepsSentenceShowsOnOneDay() = stepsSentenceShowsOn(1)
+
+    @Test
+    fun theStepsSentenceShowsOnFourteenDays() = stepsSentenceShowsOn(14)
+
+    @Test
+    fun theStepsSentenceShowsOnThirtyDays() = stepsSentenceShowsOn(30)
 
     @Test
     fun thirtyDaysCountTheWiderWindow() {
