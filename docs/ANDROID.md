@@ -289,7 +289,9 @@ is stored the moment the app opens; it never blanks while the ring syncs.
 - **The hero.** Your latest stored heart rate and SpO₂, each with when it was taken ("as of 14:02 ·
   3 h ago"), and the ring's state. With no ring paired it says so and offers **Open Ring**. While
   heart rate is live a small heart beats beside the number (it stands still when your phone is set
-  to reduce motion, and is not drawn at all when heart rate is not live).
+  to reduce motion, and is not drawn at all when heart rate is not live). At a large text size
+  (from about 130 %) the heart-rate and SpO₂ columns stack, one under the other, so each
+  **Measure** label stays readable.
 - **Measure heart rate.** Beside **Measure** under SpO₂ there is a **Measure** under heart rate
   (and the same button inside the heart-rate and SpO₂ details). Tapping it while the app's own live
   heart rate is running takes it over with a fresh warm-up; while you are measuring, the button reads
@@ -325,7 +327,7 @@ is stored the moment the app opens; it never blanks while the ring syncs.
   never changed the order, it moves to this one; an order you had customised is kept.
 - **Eight tiles.** Heart rate (the day's average and range), HRV, resting heart rate, SpO₂,
   breathing rate, skin temperature, sleep (time asleep and the sleep score; from 0.5.0 also bed →
-  wake, and a tap opens that night on the Sleep tab) and steps. Each shows
+  wake, and a tap opens the night the tile shows on the Sleep tab, or the sleep trend when the tile has no night) and steps. Each shows
   its value, how it compares with your own usual range, and a small chart of recent days over that
   range; "Learning your usual · n/N days" until enough days are stored. Steps compare *yesterday*
   with your usual (today is still growing), and count only the time the ring was connected; a day
@@ -359,7 +361,8 @@ you tapped on Today's sleep tile.
   the sleep score with its word (Excellent, Good or Needs improvement, never colour alone). Under it
   is the **hypnogram**, the night drawn as stages (awake, REM, light, deep): tap a block to read its
   stage and time, tap it again to clear it. **Show the stage list** lists every block as a line of
-  text, for a screen reader or anyone who wants the numbers. Then the share of the night in each
+  text, for a screen reader or anyone who wants the numbers; a block you entered yourself says
+  "entered by you" in words, not only a fainter fill. Then the share of the night in each
   stage, the asleep window with how long it took to fall asleep, overnight heart rate, HRV, SpO₂ and
   breathing averages, heart rate per stage, an overnight stress estimate, skin temperature against
   your usual, a movement strip, efficiency and any naps that day. A row with nothing stored says so

@@ -1,6 +1,6 @@
 # OpenCircuit for Android — questions and answers
 
-Last updated: for release 0.5.0 — 2026-12-06
+Last updated: for release 0.5.0 — 2026-12-07
 
 Items marked "from 0.5.0" are new in this release. Items marked "from 0.4.1" are in 0.4.1 and later,
 but not in the 0.4.0 APK.
@@ -39,7 +39,7 @@ the details of each screen, see [`ANDROID.md`](ANDROID.md).
 | Can | Keep the link closed for as long as you are away when "Disconnect after syncing" is on, and show when it closed under "Closed on leaving" (from 0.4.1) |
 | Can | Show the Ring tab's last night as "Asleep 7 h 21 m · est. 23:41 → 07:02": time asleep, and an estimated window (from 0.4.1) |
 | Can | Draw the app light or dark: Settings → Appearance offers System (follows your phone), Light and Dark; the choice applies at once and is kept. Dark mode is available (from 0.5.0) |
-| Can | Show bed → wake on Today's sleep tile and open that night on the Sleep tab (from 0.5.0) |
+| Can | Show bed → wake on Today's sleep tile and open that night on the Sleep tab, or the sleep trend when the tile has no night (from 0.5.0) |
 | Can | Write an edited night to Health Connect as one night that replaces the earlier one, add a nap as new sleep there, and replace a nap you edit; with the switch off, the change is queued and written when you turn it on (from 0.5.0) |
 | Can't yet | Use Health Connect inside a GrapheneOS private space; Health Connect may be unavailable there, and the card says so. Install OpenCircuit in your main profile |
 | Can't yet | Tell sleep exactly: sleep and its window are estimates from the ring's readings |
