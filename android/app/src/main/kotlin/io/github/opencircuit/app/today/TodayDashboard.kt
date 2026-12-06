@@ -242,14 +242,14 @@ object TodayDashboard {
         return ui to ReadinessReport(TodaySynthesis.Readiness.Scored(result.score, result.tier, result.factors.size), asleep)
     }
 
-    private fun tierWord(tier: WellnessBalance.Tier): String = when (tier) {
+    internal fun tierWord(tier: WellnessBalance.Tier): String = when (tier) {
         WellnessBalance.Tier.EXCELLENT -> "Excellent"
         WellnessBalance.Tier.GOOD -> "Good"
         WellnessBalance.Tier.NEEDS_IMPROVEMENT -> "Needs improvement"
     }
 
     /** A shape per tier, so the tier never rests on colour alone: a check, a level line, an alert. */
-    private fun glyph(tier: WellnessBalance.Tier): String = when (tier) {
+    internal fun glyph(tier: WellnessBalance.Tier): String = when (tier) {
         WellnessBalance.Tier.EXCELLENT -> "✓"
         WellnessBalance.Tier.GOOD -> "–"
         WellnessBalance.Tier.NEEDS_IMPROVEMENT -> "!"
