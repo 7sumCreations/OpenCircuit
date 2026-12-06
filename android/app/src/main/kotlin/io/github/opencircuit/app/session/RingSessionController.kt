@@ -88,6 +88,8 @@ class RingSessionController(
     history: SessionHistory = SessionHistory.NONE,
     /** Today is on screen (resumed): only then does a sync's end start live heart rate ([autoLive]). */
     todayVisible: StateFlow<Boolean> = MutableStateFlow(false),
+    /** The wearer's Stop on their heart-rate measure held live heart rate off until the next sync (for Connection details). */
+    onLiveHeld: () -> Unit = {},
 ) {
     /** The switch on and the app not in front, now ([SessionHistory.disconnectAfterSync]). */
     private val disconnectAfterSync: () -> Boolean = history.disconnectAfterSync
@@ -180,6 +182,7 @@ class RingSessionController(
         linkState = link.state,
         linkUpSkips = triggers?.skips ?: MutableStateFlow(emptyList()),
         onCharger = { deviceStatus.state.value.onCharger },
+        onUserHold = onLiveHeld,
     )
 
     /** The idle `d0 00 00` keepalive and the status refresh after a measure; paused for a whole sync. */

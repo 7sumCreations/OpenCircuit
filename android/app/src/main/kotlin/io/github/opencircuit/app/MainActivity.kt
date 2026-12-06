@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
                     log = container.log,
-                    commands = todayCommands(container.ringSessions),
+                    commands = todayCommands(container.ringSessions, refused = container::recordLiveEvent),
                     saved = createSavedStateHandle(),
                     prefs = container.appPrefs,
                     healthNotice = container.healthNotice,

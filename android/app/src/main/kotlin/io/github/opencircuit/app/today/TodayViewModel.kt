@@ -78,6 +78,7 @@ class TodayViewModel(
         when (action) {
             TodayAction.Refresh -> commands.refresh()
             TodayAction.MeasureSpO2 -> commands.measureSpO2()
+            TodayAction.MeasureHeartRate -> commands.measureHeartRate()
             TodayAction.StopMeasure -> commands.stopMeasure()
             // Tabs are the host's: it opens Sleep on the night.
             TodayAction.OpenRing, is TodayAction.OpenSleep -> Unit
@@ -228,7 +229,8 @@ fun todaySession(sessions: SessionHost?): Flow<TodaySession> =
             flowOf(TodaySession())
         } else {
             val log = combine(session.syncRecords.entries, session.syncRecords.logRead) { entries, read -> entries to read }
-            combine(session.state, log, session.sync.state, session.liveMeasure.state, session.link.info) { link, (entries, read), sync, live, info ->
+            val live = combine(session.liveMeasure.state, session.autoLive.userHold) { state, held -> state to held }
+            combine(session.state, log, session.sync.state, live, session.link.info) { link, (entries, read), sync, (live, held), info ->
                 TodaySession(
                     link = link,
                     ringName = session.link.ring.name,
@@ -239,6 +241,7 @@ fun todaySession(sessions: SessionHost?): Flow<TodaySession> =
                     channels = sync.channels,
                     liveFirmware = info.firmware.version.takeIf(String::isNotEmpty),
                     live = live,
+                    liveHeld = held,
                 )
             }
         }

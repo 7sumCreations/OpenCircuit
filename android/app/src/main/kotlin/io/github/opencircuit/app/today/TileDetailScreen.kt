@@ -245,19 +245,18 @@ private fun Stats(detail: TileDetailUi) {
     }
 }
 
-/** Heart rate: the hero's live (or stored) heart rate; SpO₂: its reading and the hero's Measure / Stop. */
+/** Heart rate: the hero's live (or stored) heart rate and its Measure heart rate / Stop; SpO₂: its reading and the hero's Measure / Stop. */
 @Composable
 private fun Measure(measure: DetailMeasure, state: TodayUiState, onAction: (TodayAction) -> Unit) {
     when (measure) {
         DetailMeasure.HEART_RATE -> Section("Live heart rate") {
             HeroReading(state.heartRate, live = state.heartRateLive)
-            if (!state.heartRateLive) {
-                Text(
-                    "Live heart rate starts by itself on Today once the ring is synced and connected.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            HeroMeasureButton(state.hrMeasure, onAction, measure = TodayAction.MeasureHeartRate, tag = TODAY_MEASURE_HR_TAG)
+            Text(
+                "Measures for up to 90 seconds; the number shows once the ring locks on. Live heart rate also starts by itself on Today once the ring is synced and connected.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         DetailMeasure.SPO2 -> Section("Measure now") {
             HeroReading(state.spo2, live = state.spo2Measure.stops)

@@ -16,6 +16,9 @@ import io.github.opencircuit.app.data.RingAddress
 import io.github.opencircuit.app.data.RememberedRingStore
 import io.github.opencircuit.app.data.SharedPreferencesKeyValues
 import io.github.opencircuit.app.details.DetailsSources
+import io.github.opencircuit.app.details.LiveEvent
+import io.github.opencircuit.app.details.LiveEventKind
+import io.github.opencircuit.app.details.LiveEventLog
 import io.github.opencircuit.app.details.SaveLog
 import io.github.opencircuit.app.details.StorageSource
 import io.github.opencircuit.app.details.storeFileBytes
@@ -211,6 +214,14 @@ class AppContainer(context: Context) {
     /** What the wearer saved on the Sleep tab since the app started: Connection details and Copy read it. */
     val saveLog: SaveLog = SaveLog()
 
+    /** Refused Measure taps and the held live heart rate since the app started: Connection details and Copy read it. */
+    val liveEventLog: LiveEventLog = LiveEventLog()
+
+    /** Notes a live event at the phone's time now. */
+    fun recordLiveEvent(kind: LiveEventKind) = liveEventLog.record(LiveEvent(kind, wallNow()))
+
+    private fun recordHeartRateHeld() = recordLiveEvent(LiveEventKind.HEART_RATE_HELD)
+
     /**
      * The Sleep tab's writes (a night edit, a nap, the rating) over the one database. Each asks
      * Health Connect for a write only through [healthFlush], which does nothing while the switch is off.
@@ -259,7 +270,10 @@ class AppContainer(context: Context) {
         rings = rememberedRings,
         companion = companionPairing,
         scope = appScope,
-        newSession = { link, scope -> RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible) },
+        newSession = { link, scope ->
+            // The wearer's Stop on their heart-rate measure holds live heart rate off: one Connection details line.
+            RingSessionController(link, scope, monotonicMillis, log, history = historyFor(link), todayVisible = todayVisible, onLiveHeld = ::recordHeartRateHeld)
+        },
         log = log,
     )
 
@@ -288,6 +302,7 @@ class AppContainer(context: Context) {
             scanMatch = (ringScanner as? ScanDiagnostics)?.lastMatch,
             storage = StorageSource({ database.await() }, fileBytes = { storeFileBytes(databaseFile) }, log = log).outcomes(),
             saves = saveLog.saves,
+            liveEvents = liveEventLog.all,
         )
     }
 

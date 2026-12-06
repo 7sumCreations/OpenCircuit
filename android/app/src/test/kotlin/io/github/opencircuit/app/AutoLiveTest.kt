@@ -60,12 +60,13 @@ class AutoLiveTest {
         val charging: Boolean,
     )
 
-    private suspend fun TestScope.build(args: WorldArgs): SyncWorld = syncWorld(
+    private suspend fun TestScope.build(args: WorldArgs, onLiveHeld: () -> Unit = {}): SyncWorld = syncWorld(
         triggers = args.triggers,
         wallStart = args.wallStart,
         insideChunk = { if (args.failCommit()) error("the commit fails") },
         todayVisible = args.visible,
         appInForeground = args.foreground,
+        onLiveHeld = onLiveHeld,
     ) { scope, now ->
         val descriptor = if (args.charging) TestFrames.chargingDescriptor else TestFrames.wornDescriptor
         RingFake(
@@ -816,6 +817,140 @@ class AutoLiveTest {
             advanceTo(end + 400_000)
             val next = w.timesOf(heartRateMode, end + 200_000).first()
             assertTrue(next - end in 355_000..365_000, "the wait ends where it would have: ${next - end}")
+        } finally {
+            w.db.close()
+        }
+    }
+
+    /**
+     * The wearer took live heart rate over with Measure heart rate and then tapped Stop: automatic
+     * live heart rate must NOT come straight back (a Stop that restarts at once looks broken). It is
+     * held off until the next sync, says so (the hold flag the hero words), notes one line, and no
+     * start is even attempted — not on a budget, not when Today comes back on screen.
+     */
+    @Test
+    fun theWearersStopOnTheirHeartRateMeasureHoldsLiveHeartRateOffUntilTheNextSync() = runTest {
+        val visible = MutableStateFlow(true)
+        var held = 0
+        val w = build(world(visible = visible), onLiveHeld = { held++ })
+        try {
+            advanceTo(1_000)
+            w.viewModel.onAction(RingAction.SyncNow)
+            runCurrent()
+            val end = untilSyncEnds(w)
+            advanceTo(end + 10_000)
+            assertTrue(w.session.liveMeasure.state.value.auto, "the automatic heart rate runs")
+            w.session.liveMeasure.start(LiveMode.HEART_RATE)
+            runCurrent()
+            assertEquals(false, w.session.liveMeasure.state.value.auto, "the wearer took it over")
+            advanceTo(testScheduler.currentTime + 5_000)
+            val logged = w.logs.size
+
+            w.session.liveMeasure.stopUser()
+            runCurrent()
+            val stopped = testScheduler.currentTime
+            assertEquals(true, w.session.autoLive.userHold.value, "the hero is told live heart rate is held")
+            assertEquals(1, held, "one Connection details line for the hold")
+
+            advanceTo(stopped + 100_000)
+            visible.value = false
+            runCurrent()
+            visible.value = true
+            runCurrent()
+            advanceTo(stopped + 200_000)
+
+            assertEquals(emptyList(), w.timesOf(heartRateMode, stopped), "no heart-rate entry written after the Stop")
+            assertEquals(null, w.session.liveMeasure.state.value.mode)
+            val autoLines = w.logs.drop(logged).filter { it.startsWith("auto-live:") }
+            assertEquals(listOf("auto-live: stopped until the next sync (the user stopped it)"), autoLines, "one log line, and no start attempted")
+            assertEquals(1, held)
+            assertEquals(true, w.session.autoLive.userHold.value, "still held until the next sync")
+        } finally {
+            w.db.close()
+        }
+    }
+
+    /** Two syncs through one AutoLive: the hold from the wearer's Stop ends at the next sync's end, which starts live heart rate again. */
+    @Test
+    fun theNextSyncAfterTheWearersStopStartsLiveHeartRateAgainAndClearsTheHold() = runTest {
+        val w = build(world())
+        try {
+            advanceTo(1_000)
+            w.viewModel.onAction(RingAction.SyncNow)
+            runCurrent()
+            val first = untilSyncEnds(w)
+            advanceTo(first + 10_000)
+            w.session.liveMeasure.start(LiveMode.HEART_RATE)
+            runCurrent()
+            advanceTo(testScheduler.currentTime + 5_000)
+            w.session.liveMeasure.stopUser()
+            runCurrent()
+            assertEquals(true, w.session.autoLive.userHold.value)
+            advanceTo(testScheduler.currentTime + 60_000)
+
+            assertTrue(w.session.sync.syncNow(), "with nothing measuring the sync starts at once")
+            runCurrent()
+            val second = untilSyncEnds(w)
+            advanceTo(second + 15_000)
+
+            assertEquals(false, w.session.autoLive.userHold.value, "the next sync ended the hold")
+            assertEquals(LiveMode.HEART_RATE, w.session.liveMeasure.state.value.mode, "live again after the next sync")
+            assertTrue(w.session.liveMeasure.state.value.auto)
+            assertTrue(w.timesOf(heartRateMode, second - 50).isNotEmpty())
+        } finally {
+            w.db.close()
+        }
+    }
+
+    /** A Stop on the wearer's SpO₂ measure is not a Stop on heart rate: live heart rate comes straight back, with no hold. */
+    @Test
+    fun theWearersStopOnTheirSpO2MeasureStillBringsHeartRateBack() = runTest {
+        var held = 0
+        val w = build(world(), onLiveHeld = { held++ })
+        try {
+            advanceTo(1_000)
+            w.viewModel.onAction(RingAction.SyncNow)
+            runCurrent()
+            val end = untilSyncEnds(w)
+            advanceTo(end + 10_000)
+            w.session.liveMeasure.start(LiveMode.SPO2)
+            runCurrent()
+            advanceTo(testScheduler.currentTime + 5_000)
+
+            w.session.liveMeasure.stopUser()
+            runCurrent()
+            val stopped = testScheduler.currentTime
+            advanceTo(stopped + 1_000)
+
+            val back = w.timesOf(heartRateMode, stopped)
+            assertTrue(back.isNotEmpty() && back.first() - stopped <= 300, "heart rate back at once after the SpO₂ Stop")
+            assertEquals(LiveMode.HEART_RATE, w.session.liveMeasure.state.value.mode)
+            assertTrue(w.session.liveMeasure.state.value.auto)
+            assertEquals(false, w.session.autoLive.userHold.value)
+            assertEquals(0, held)
+        } finally {
+            w.db.close()
+        }
+    }
+
+    /** A Stop on the automatic measure behaves as before: off until the next sync, and it is not the wearer's hold. */
+    @Test
+    fun aStopOnTheAutomaticMeasureIsNotTheWearersHold() = runTest {
+        var held = 0
+        val w = build(world(), onLiveHeld = { held++ })
+        try {
+            advanceTo(1_000)
+            w.viewModel.onAction(RingAction.SyncNow)
+            runCurrent()
+            val end = untilSyncEnds(w)
+            advanceTo(end + 10_000)
+            w.session.liveMeasure.stop()
+            runCurrent()
+            val stopped = testScheduler.currentTime
+            advanceTo(stopped + 200_000)
+            assertEquals(emptyList(), w.timesOf(heartRateMode, stopped))
+            assertEquals(false, w.session.autoLive.userHold.value)
+            assertEquals(0, held)
         } finally {
             w.db.close()
         }

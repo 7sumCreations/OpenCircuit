@@ -85,7 +85,10 @@ sealed interface TodayAction {
     /** The hero's SpO₂ Measure. */
     data object MeasureSpO2 : TodayAction
 
-    /** The hero's Stop, while SpO₂ is measured. */
+    /** The hero's (and the heart-rate detail's) Measure heart rate: takes the automatic heart rate over. */
+    data object MeasureHeartRate : TodayAction
+
+    /** The hero's Stop, while the wearer's own SpO₂ or heart-rate measure runs. */
     data object StopMeasure : TodayAction
 
     /** Show [day]: a swipe, a chevron, a date-strip tap or the date picker. Today (or a later day) is Today. */
@@ -133,6 +136,12 @@ const val TODAY_SLEEP_WINDOW_TAG = "today.sleepWindow"
 
 /** The tag of Today's hero card. */
 const val TODAY_HERO_TAG = "today.hero"
+
+/** The Measure heart rate button (with its reason), in the hero and the heart-rate detail. */
+const val TODAY_MEASURE_HR_TAG = "today.measure.heartRate"
+
+/** The Measure SpO₂ button (with its reason), in the hero and the SpO₂ detail. */
+const val TODAY_MEASURE_SPO2_TAG = "today.measure.spo2"
 
 /** The tag of the sync strip's bar. */
 const val TODAY_STRIP_TAG = "today.strip"
@@ -488,9 +497,10 @@ private fun Hero(state: TodayUiState, onAction: (TodayAction) -> Unit, animate: 
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.heartRateLive) LiveDot(animate)
                     HeroReading(state.heartRate, live = state.heartRateLive)
+                    HeroMeasureButton(state.hrMeasure, onAction, measure = TodayAction.MeasureHeartRate, tag = TODAY_MEASURE_HR_TAG)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroReading(state.spo2, live = state.spo2Measure.stops)
@@ -537,14 +547,19 @@ internal fun HeroReading(reading: ReadingUi, modifier: Modifier = Modifier, live
     }
 }
 
-/** Measure (off with its reason shown under it) or Stop. */
+/** Measure (off with its reason shown under it) or Stop; [measure] is what the Measure tap asks for (SpO₂ by default). */
 @Composable
-internal fun HeroMeasureButton(button: MeasureButtonUi, onAction: (TodayAction) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+internal fun HeroMeasureButton(
+    button: MeasureButtonUi,
+    onAction: (TodayAction) -> Unit,
+    measure: TodayAction = TodayAction.MeasureSpO2,
+    tag: String = TODAY_MEASURE_SPO2_TAG,
+) {
+    Column(Modifier.testTag(tag), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (button.stops) {
             OutlinedButton(onClick = { onAction(TodayAction.StopMeasure) }) { Text(button.label) }
         } else {
-            Button(onClick = { onAction(TodayAction.MeasureSpO2) }, enabled = button.enabled) { Text(button.label) }
+            Button(onClick = { onAction(measure) }, enabled = button.enabled) { Text(button.label) }
         }
         button.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }

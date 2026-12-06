@@ -177,6 +177,8 @@ internal suspend fun TestScope.syncWorld(
     todayVisible: StateFlow<Boolean> = MutableStateFlow(false),
     /** The app in front, as the activity sets it; off by default (the switch then acts at once). */
     appInForeground: StateFlow<Boolean> = MutableStateFlow(false),
+    /** Called when the wearer's Stop holds live heart rate off, as the app's Connection details line is noted. */
+    onLiveHeld: () -> Unit = {},
     makeRing: (CoroutineScope, () -> Long) -> RingFake,
 ): SyncWorld {
     // Queries on the test's own scheduler: none is still running on a real thread when the test
@@ -216,6 +218,7 @@ internal suspend fun TestScope.syncWorld(
             afterCommit = afterCommit,
         ),
         todayVisible = todayVisible,
+        onLiveHeld = onLiveHeld,
     )
     val viewModel = RingViewModel(sessionsOf(session), "Ring", backgroundScope, prefs = prefs, wallClock = wall, zone = { zone })
     return SyncWorld(db, ring, store, prefs, session, viewModel, logs, nightsRead, logHook)

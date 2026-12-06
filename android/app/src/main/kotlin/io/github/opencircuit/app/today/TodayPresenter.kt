@@ -62,6 +62,8 @@ data class TodayUiState(
     val heartRateLive: Boolean = false,
     /** The hero's SpO₂ button. */
     val spo2Measure: MeasureButtonUi = MeasureButtonUi(),
+    /** The hero's (and the heart-rate detail's) Measure heart rate button: Stop while the wearer's own heart-rate measure runs. */
+    val hrMeasure: MeasureButtonUi = MeasureButtonUi(label = MEASURE_HEART_RATE),
     /** The metric tiles, in the dashboard's order; empty before the first load (the screen shows same-size placeholders). */
     val tiles: List<TileUi> = emptyList(),
     /** The readiness ring; null before the first load. */
@@ -110,6 +112,8 @@ data class TodaySession(
     val live: LiveMeasureState = LiveMeasureState(),
     /** The kept sync log has been read ([log] is what it holds); before that, and when the read failed, nothing is claimed from it. */
     val logLoaded: Boolean = true,
+    /** The wearer stopped their heart-rate measure: automatic live heart rate is off until the next sync. */
+    val liveHeld: Boolean = false,
 )
 
 /** What the dashboard reads from the session: the last logged sync's end, and whether the log has been read. */
@@ -143,6 +147,7 @@ internal const val PERCENT = "%"
 internal const val NOT_SYNCED = "Not synced yet"
 internal const val NO_RING = "No ring yet — pair one on the Ring tab"
 internal const val MEASURE = "Measure"
+internal const val MEASURE_HEART_RATE = "Measure heart rate"
 
 /**
  * Today's words from what is stored and what the session reports. Pure: the clock and the zone are
@@ -190,10 +195,11 @@ object TodayPresenter {
             goals = dashboard.goals,
             browser = browser(input),
             loading = stored == null,
-            heartRate = heartRate(storedHr, live, session.syncing),
+            heartRate = heartRate(storedHr, live, session.syncing, session.liveHeld),
             heartRateLive = live.mode == LiveMode.HEART_RATE,
             spo2 = spo2(storedSpo2, live),
             spo2Measure = spo2Button(session),
+            hrMeasure = heartRateButton(session),
             lastSynced = if (neverSynced) NOT_SYNCED else "Last synced ${RingDataPresenter.ago(session.log.last().finishedAt, input.now)}",
             ring = session.link?.let { LinkStatePresenter.present(it, session.ringName ?: RING).headline } ?: NO_RING,
             strip = SyncStripPresenter.present(session.syncing, session.channels, firstSync = neverSynced && session.logLoaded),
@@ -204,16 +210,30 @@ object TodayPresenter {
     /**
      * The hero's heart rate: live once a heart-rate measure runs (the stored number stays while it
      * warms up; the live one replaces it on lock), else the stored one — with "Live heart rate after
-     * sync" while a sync runs (no live measure during a sync, ever).
+     * sync" while a sync runs (no live measure during a sync, ever), and — once the wearer stopped
+     * their heart-rate measure — that live heart rate is off until the next sync.
      */
-    private fun heartRate(stored: ReadingUi, live: LiveMeasureState, syncing: Boolean): ReadingUi = when {
+    private fun heartRate(stored: ReadingUi, live: LiveMeasureState, syncing: Boolean, held: Boolean): ReadingUi = when {
         live.mode == LiveMode.HEART_RATE && live.newest != null ->
             stored.copy(value = live.newest.toString(), note = LIVE_NOW, status = if (live.stale) NO_SIGNAL else null)
         // A new budget warms up again: the reading this session just settled stays, never the older stored one.
         live.mode == LiveMode.HEART_RATE -> live.heartRate.lastValue?.let { stored.copy(value = it.toString(), note = LIVE_NOW, status = WARMING_UP) }
             ?: stored.copy(status = WARMING_UP)
         syncing -> stored.copy(status = LIVE_AFTER_SYNC)
+        held -> stored.copy(status = LIVE_HELD)
         else -> stored
+    }
+
+    /**
+     * Measure heart rate: on while nothing or the automatic heart rate runs (a tap takes it over),
+     * off with the reason while a sync runs or the ring is not connected; Stop while the wearer's own
+     * heart-rate measure runs.
+     */
+    private fun heartRateButton(session: TodaySession): MeasureButtonUi = when {
+        session.live.mode == LiveMode.HEART_RATE && !session.live.auto -> MeasureButtonUi(label = STOP, enabled = true, stops = true)
+        session.link != LinkState.Authenticated -> MeasureButtonUi(label = MEASURE_HEART_RATE, reason = CONNECT_TO_MEASURE)
+        session.syncing -> MeasureButtonUi(label = MEASURE_HEART_RATE, reason = AFTER_SYNC)
+        else -> MeasureButtonUi(label = MEASURE_HEART_RATE, enabled = true)
     }
 
     /** The hero's SpO₂: the value being measured while the user's measure runs, else the stored one (and why the last measure gave none). */
@@ -279,6 +299,7 @@ object TodayPresenter {
     private const val WARMING_UP = "Live · warming up"
     private const val NO_SIGNAL = "Live · no signal from the ring"
     private const val LIVE_AFTER_SYNC = "Live heart rate after sync"
+    private const val LIVE_HELD = "Live heart rate off until the next sync (you stopped it)"
     private const val MEASURING = "Measuring · keep your hand still"
     private const val NO_SPO2_READING = "No reading — keep the ring snug and try again"
     private const val SPO2_FAILED = "Couldn't measure — try again"
