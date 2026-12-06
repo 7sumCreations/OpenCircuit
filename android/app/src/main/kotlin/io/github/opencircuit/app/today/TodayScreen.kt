@@ -97,6 +97,9 @@ sealed interface TodayAction {
     /** A tile tap: open its 14- or 30-day trend. */
     data class OpenDetail(val metric: TodayTile.Metric) : TodayAction
 
+    /** The sleep tile's tap: open the Sleep tab on the night that ended on [day] (the host opens the tab). */
+    data class OpenSleep(val day: LocalDate) : TodayAction
+
     /** Back (or the detail's back arrow): close the trend. */
     data object CloseDetail : TodayAction
 
@@ -124,6 +127,9 @@ sealed interface TodayAction {
 
 /** The tag of the one-time Health Connect notice. */
 const val TODAY_HEALTH_NOTICE_TAG = "today.healthNotice"
+
+/** The tag of the sleep tile's bed → wake range. */
+const val TODAY_SLEEP_WINDOW_TAG = "today.sleepWindow"
 
 /** The tag of Today's hero card. */
 const val TODAY_HERO_TAG = "today.hero"
@@ -216,7 +222,12 @@ private fun DayPage(
             DashboardSection.METRICS -> if (!ours || state.tiles.isEmpty()) {
                 items(TodayTile.Metric.entries.size, key = { "placeholder.$it" }) { TilePlaceholder(fontScale) }
             } else {
-                items(state.tiles, key = { it.metric.name }) { MetricTile(it, fontScale, animate, onAction) }
+                items(state.tiles, key = { it.metric.name }) { tile ->
+                    // The sleep tile opens that night on the Sleep tab; every other tile opens its trend.
+                    val shown = state.day
+                    val open: TodayAction = if (tile.metric == TodayTile.Metric.SLEEP && shown != null) TodayAction.OpenSleep(shown) else TodayAction.OpenDetail(tile.metric)
+                    MetricTile(tile, open, fontScale, animate, onAction)
+                }
             }
             DashboardSection.CALORIES -> wide("calories") { CaloriesCard(state.calories.takeIf { ours }) }
             DashboardSection.GOALS -> wide("goals") { GoalsCard(state.goals.takeIf { ours }) }
@@ -697,16 +708,16 @@ private fun ReadinessCard(readiness: ReadinessUi?, sweep: Animatable<Float, Anim
  * as the one sentence of [TileUi.description]. A tap opens its trend.
  */
 @Composable
-private fun MetricTile(tile: TileUi, fontScale: Float, animate: Boolean, onAction: (TodayAction) -> Unit) {
+private fun MetricTile(tile: TileUi, action: TodayAction, fontScale: Float, animate: Boolean, onAction: (TodayAction) -> Unit) {
     val tones = LocalTones.current
-    val open = { onAction(TodayAction.OpenDetail(tile.metric)) }
+    val open = { onAction(action) }
     Card(
         onClick = open,
         modifier = Modifier.fillMaxWidth().height(TILE_HEIGHT * fontScale).testTag(todayTileTag(tile.metric))
             .clearAndSetSemantics {
                 contentDescription = tile.description
                 role = Role.Button
-                onClick(label = "Open trend") { open(); true }
+                onClick(label = if (action is TodayAction.OpenSleep) "Open that night in Sleep" else "Open trend") { open(); true }
             },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -729,6 +740,10 @@ private fun MetricTile(tile: TileUi, fontScale: Float, animate: Boolean, onActio
                     Text(value ?: "—", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
                     if (value != null && tile.unit.isNotEmpty()) Text(" ${tile.unit}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 3.dp))
                 }
+            }
+            // The sleep tile's bed → wake range, right under the duration.
+            tile.window?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.testTag(TODAY_SLEEP_WINDOW_TAG))
             }
             val arrow = when (tile.direction) {
                 TileDirection.UP -> "↑ "

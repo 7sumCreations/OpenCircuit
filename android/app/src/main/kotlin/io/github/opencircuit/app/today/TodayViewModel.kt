@@ -79,7 +79,8 @@ class TodayViewModel(
             TodayAction.Refresh -> commands.refresh()
             TodayAction.MeasureSpO2 -> commands.measureSpO2()
             TodayAction.StopMeasure -> commands.stopMeasure()
-            TodayAction.OpenRing -> Unit
+            // Tabs are the host's: it opens Sleep on the night.
+            TodayAction.OpenRing, is TodayAction.OpenSleep -> Unit
             is TodayAction.SelectDay -> select(action.day)
             TodayAction.ShowToday -> select(today())
             is TodayAction.OpenDetail -> saved[DETAIL] = action.metric.name
