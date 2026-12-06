@@ -87,6 +87,7 @@ class SleepViewModelTest {
             wallClock = { epoch.plusMillis(testScheduler.currentTime) },
             zone = { utc },
             saved = saved,
+            noticeContext = kotlin.coroutines.EmptyCoroutineContext,
         )
         runCurrent()
         return vm
@@ -129,7 +130,7 @@ class SleepViewModelTest {
     fun aFailedReloadKeepsTheLastValuesAndTheNextRevisionTriesAgain() = runTest {
         val logged = mutableListOf<String>()
         val source = ScriptedSource(SleepStored(nightOn("2026-12-06"), nightOn("2026-12-06").night))
-        val vm = SleepViewModel(source, MutableStateFlow(TodaySession(logLoaded = true)), backgroundScope, { epoch }, { utc }, flow { emit(Unit); awaitCancellation() }, { logged += it }, SavedStateHandle())
+        val vm = SleepViewModel(source, MutableStateFlow(TodaySession(logLoaded = true)), backgroundScope, { epoch }, { utc }, flow { emit(Unit); awaitCancellation() }, { logged += it }, SavedStateHandle(), noticeContext = kotlin.coroutines.EmptyCoroutineContext)
         runCurrent()
         source.fail = true
         source.revisions.value = 1
@@ -194,7 +195,7 @@ class SleepViewModelTest {
     fun theClockMovingOnRereadsLastNight() = runTest {
         val source = ScriptedSource(SleepStored(nightOn("2026-12-06"), nightOn("2026-12-06").night))
         val ticks = flow { while (true) { emit(Unit); kotlinx.coroutines.delay(60_000) } }
-        val vm = SleepViewModel(source, MutableStateFlow(TodaySession(logLoaded = true)), backgroundScope, { epoch.plusMillis(testScheduler.currentTime) }, { utc }, ticks, {}, SavedStateHandle())
+        val vm = SleepViewModel(source, MutableStateFlow(TodaySession(logLoaded = true)), backgroundScope, { epoch.plusMillis(testScheduler.currentTime) }, { utc }, ticks, {}, SavedStateHandle(), noticeContext = kotlin.coroutines.EmptyCoroutineContext)
         runCurrent()
         assertEquals("Last night", vm.uiState.value.night!!.subtitle)
         advanceTimeBy(16 * 3_600_000L) // past midnight: the night keyed on the 6th is no longer last night

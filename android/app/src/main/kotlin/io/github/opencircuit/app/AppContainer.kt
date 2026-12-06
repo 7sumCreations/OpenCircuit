@@ -105,7 +105,14 @@ class AppContainer(context: Context) {
     val todaySource: TodaySource = TodayRepository({ database.await() })
 
     /** What the Sleep tab reads, over the same one database. */
-    val sleepSource: SleepSource = SleepRepository({ database.await() })
+    val sleepSource: SleepSource = SleepRepository(
+        database = { database.await() },
+        ringIds = { listOfNotNull(rememberedRings.load()?.address?.let { RingAddress.normalized(it) ?: it }) },
+    )
+
+    /** Whether sleep is being written to Health Connect now: the switch is on and the sleep permission is granted. */
+    fun writesSleepToHealthConnect(): Boolean =
+        appPrefs.healthWriteEnabled && io.github.opencircuit.health.HealthPermission.SLEEP in healthAccess.state.value.granted
 
     /**
      * Links to a ring over the phone's Bluetooth (`:ble`'s Android factory). In debug builds the
