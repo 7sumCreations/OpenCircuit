@@ -1,6 +1,7 @@
 package io.github.opencircuit.app.sleep
 
 import io.github.opencircuit.ringkit.SleepEdit
+import io.github.opencircuit.ringkit.SleepProvenance
 import io.github.opencircuit.ringkit.SleepSegment
 import io.github.opencircuit.ringkit.SleepStage
 import java.time.Instant
@@ -129,6 +130,21 @@ class SleepPresenterTest {
             listOf("Awake · 22:45 – 23:04 · 19m", "Light · 23:04 – 01:00 · 1h 56m", "Deep · 01:00 – 01:45 · 45m"),
             rows,
         )
+    }
+
+    @Test
+    fun aBlockTheWearerEnteredIsSaidSoInTheStageListNotOnlyShownFaded() {
+        val rows = present(
+            StoredWith(
+                night(
+                    hypnogram = listOf(
+                        SleepSegment(at("2026-12-05T22:45:00Z"), at("2026-12-05T23:04:00Z"), SleepStage.AWAKE),
+                        SleepSegment(at("2026-12-05T23:04:00Z"), at("2026-12-06T01:00:00Z"), SleepStage.ASLEEP_CORE, SleepProvenance.ASSERTED),
+                    ),
+                ),
+            ),
+        ).night!!.stageRows
+        assertEquals(listOf("Awake · 22:45 – 23:04 · 19m", "Light · 23:04 – 01:00 · 1h 56m · entered by you"), rows)
     }
 
     @Test

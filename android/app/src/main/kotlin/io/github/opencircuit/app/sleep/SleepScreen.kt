@@ -615,7 +615,9 @@ private fun NightCard(night: SleepNightUi, onAction: (SleepAction) -> Unit) {   
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RatingRow(rating: Int, onAction: (SleepAction) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth().selectableGroup().testTag(SLEEP_RATING_DOTS_TAG), horizontalArrangement = Arrangement.SpaceBetween) {
+    FlowRow(
+        Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = "How did you sleep? Nine dots, poorly to very well" }.testTag(SLEEP_RATING_DOTS_TAG),
+horizontalArrangement = Arrangement.SpaceBetween) {
         for (n in 1..RatingDots.COUNT) {
             val filled = RatingDots.filled(n, rating)
             Box(
@@ -649,7 +651,8 @@ private fun RatingRow(rating: Int, onAction: (SleepAction) -> Unit) {
 /** The stage bar: one segment per stage sized by its share, then a legend that names each, so colour is never the only cue. */
 @Composable
 private fun StageBar(shares: List<StageShare>, colour: (String) -> Color) {
-    val outline = MaterialTheme.colorScheme.outline
+    // The legend's words are small text: the text-grade ink, not the outline colour (just under 4.5:1 on the card).
+    val legendInk = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().testTag(SLEEP_STAGE_BAR_TAG), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val spoken = shares.joinToString(", ") { "${it.stage} ${it.text}" }
         Canvas(Modifier.fillMaxWidth().height(16.dp).semantics { contentDescription = "Time in each stage: $spoken." }) {
@@ -665,7 +668,7 @@ private fun StageBar(shares: List<StageShare>, colour: (String) -> Color) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.size(10.dp).background(colour(share.stage), CircleShape))
                     Column {
-                        Text(share.stage, style = MaterialTheme.typography.labelSmall, color = outline)
+                        Text(share.stage, style = MaterialTheme.typography.labelSmall, color = legendInk)
                         Text(share.text, style = MaterialTheme.typography.labelMedium)
                     }
                 }

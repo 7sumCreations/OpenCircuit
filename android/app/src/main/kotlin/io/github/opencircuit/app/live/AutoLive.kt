@@ -205,6 +205,12 @@ class AutoLive(
     }
 
     private suspend fun onEnded(end: MeasureEnd) {
+        // The app closed the link under it: nobody tapped Stop, so no hold and no restart on a link
+        // about to go; the next connection's sync arms live heart rate again.
+        if (end.reason == MeasureEndReason.CLOSED) {
+            armed = false
+            return
+        }
         // The wearer stopped a heart-rate measure of their own: that is a Stop on heart rate, so live
         // heart rate stays off until the next sync (coming straight back would make the Stop look broken),
         // even when seen after Today left. A Stop on their SpO₂ is not: heart rate comes back below.

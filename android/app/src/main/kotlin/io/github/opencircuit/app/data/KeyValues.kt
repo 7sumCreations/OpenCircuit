@@ -20,6 +20,9 @@ interface KeyValues {
     /** Saves [value] under [key]; false when the file could not be written. */
     fun putBoolean(key: String, value: Boolean): Boolean
 
+    /** Saves every pair in ONE write: all of them reach the file, or none does (false). */
+    fun putAll(strings: Map<String, String> = emptyMap(), booleans: Map<String, Boolean> = emptyMap()): Boolean
+
     /** Removes [key]; false when the file could not be written. */
     fun remove(key: String): Boolean
 }

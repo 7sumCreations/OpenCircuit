@@ -112,6 +112,9 @@ enum class MeasureEndReason {
 
     /** The link was lost, or the ring or the link refused it. */
     FAILED,
+
+    /** The app closed the link while the wearer was away ([LiveMeasureController.stopForClose]); nobody tapped Stop. */
+    CLOSED,
 }
 
 /** One measure's end: [seq] counts ends, so the same end is never read twice. [locked]: it had a reading. */
@@ -258,6 +261,9 @@ class LiveMeasureController(
 
     /** The user tapped Stop. Not a failure; the row keeps what was read. */
     fun stop() = synchronized(lock) { finish(cycle, failure = null, reason = MeasureEndReason.STOPPED) }
+
+    /** The app is closing the link (the wearer left): the measure ends as a stop nobody tapped, so no hold is put on it. */
+    fun stopForClose() = synchronized(lock) { finish(cycle, failure = null, reason = MeasureEndReason.CLOSED) }
 
     /**
      * The user tapped Stop on a measure of theirs (Today's SpO₂): stops it, never an automatic one —

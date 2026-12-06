@@ -382,7 +382,7 @@ class RingSessionController(
 
     private fun close() {
         closeQueued.set(true)
-        liveMeasure.stop()
+        liveMeasure.stopForClose()
         link.disconnect()
     }
 

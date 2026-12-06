@@ -74,7 +74,7 @@ fun HypnogramChart(
             .pointerInput(plotted, selected) {
                 detectTapGestures { at ->
                     if (first == null || last == null) return@detectTapGestures
-                    val left = LABEL_GUTTER_DP.dp.toPx()
+                    val left = HypnogramGutters.leftDp(fontScale).dp.toPx()
                     val width = (size.width - left).coerceAtLeast(1f)
                     val fraction = (at.x - left) / width
                     // A touch in the label gutter or past the plot's end picks nothing.
@@ -87,8 +87,8 @@ fun HypnogramChart(
                 }
             },
     ) {
-        val left = LABEL_GUTTER_DP.dp.toPx()
-        val bottom = AXIS_DP.dp.toPx()
+        val left = HypnogramGutters.leftDp(fontScale).dp.toPx()
+        val bottom = HypnogramGutters.bottomDp(fontScale).dp.toPx()
         val plotWidth = (size.width - left).coerceAtLeast(1f)
         val plotHeight = (size.height - bottom).coerceAtLeast(1f)
         val rows = HypnogramGeometry.Row.entries
@@ -133,5 +133,15 @@ fun HypnogramChart(
     }
 }
 
-private const val LABEL_GUTTER_DP = 44f
-private const val AXIS_DP = 22f
+/**
+ * The row labels and the time axis are text and grow with the font, so the gutters grow with it
+ * too (never below their designed size); otherwise a large font draws the labels over the blocks.
+ */
+object HypnogramGutters {
+    private const val LEFT = 44f
+    private const val BOTTOM = 22f
+
+    fun leftDp(fontScale: Float): Float = LEFT * fontScale.coerceAtLeast(1f)
+
+    fun bottomDp(fontScale: Float): Float = BOTTOM * fontScale.coerceAtLeast(1f)
+}

@@ -24,14 +24,24 @@ internal class InMemoryKeyValues : KeyValues {
 
     override fun boolean(key: String): Boolean? = values[key] as? Boolean
 
-    override fun putString(key: String, value: String): Boolean = write { values[key] = value }
+    /** Writes to these keys report failure (and change nothing), as one failing write of several would. */
+    var failKeys: Set<String> = emptySet()
 
-    override fun putBoolean(key: String, value: Boolean): Boolean = write { values[key] = value }
+    override fun putString(key: String, value: String): Boolean = write(key) { values[key] = value }
 
-    override fun remove(key: String): Boolean = write { values.remove(key) }
+    override fun putBoolean(key: String, value: Boolean): Boolean = write(key) { values[key] = value }
 
-    private fun write(change: () -> Unit): Boolean {
-        if (failWrites) return false
+    override fun putAll(strings: Map<String, String>, booleans: Map<String, Boolean>): Boolean {
+        if (failWrites || (strings.keys + booleans.keys).any { it in failKeys }) return false
+        values.putAll(strings)
+        values.putAll(booleans)
+        return true
+    }
+
+    override fun remove(key: String): Boolean = write(key) { values.remove(key) }
+
+    private fun write(key: String, change: () -> Unit): Boolean {
+        if (failWrites || key in failKeys) return false
         change()
         return true
     }

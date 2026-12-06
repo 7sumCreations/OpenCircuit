@@ -137,13 +137,11 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
     override fun setSleepSchedule(schedule: SleepSchedule): Boolean {
         val bed = timeOf(schedule.bedMinutes) ?: return false
         val wake = timeOf(schedule.wakeMinutes) ?: return false
-        // All three are tried, so one failing write does not leave the others unwritten.
-        val saved = listOf(
-            values.putBoolean(SLEEP_SCHEDULE_ENABLED, schedule.enabled),
-            values.putString(SLEEP_SCHEDULE_BED, bed),
-            values.putString(SLEEP_SCHEDULE_WAKE, wake),
+        // One write for all three: a failure leaves the stored schedule exactly as it was.
+        return values.putAll(
+            strings = mapOf(SLEEP_SCHEDULE_BED to bed, SLEEP_SCHEDULE_WAKE to wake),
+            booleans = mapOf(SLEEP_SCHEDULE_ENABLED to schedule.enabled),
         )
-        return saved.all { it }
     }
 
     override val appearance: Appearance get() = Appearance.of(values.string(APPEARANCE))

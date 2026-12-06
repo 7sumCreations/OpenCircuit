@@ -39,6 +39,17 @@ class SleepSchedulePrefsTest {
     }
 
     @Test
+    fun aSaveThatFailsPartwayLeavesTheStoredScheduleAsItWas() {
+        val before = SleepSchedule(enabled = false, bedMinutes = 21 * 60, wakeMinutes = 5 * 60)
+        assertTrue(prefs.setSleepSchedule(before))
+        values.failKeys = setOf("sleep.schedule.bed.v1")
+
+        assertFalse(prefs.setSleepSchedule(SleepSchedule(enabled = true, bedMinutes = 23 * 60, wakeMinutes = 7 * 60)))
+
+        assertEquals(before, PrefsAppPrefs(values).sleepSchedule, "the next launch reads the old schedule whole, never a mixture")
+    }
+
+    @Test
     fun aScheduleSavedOffKeepsItsTimes() {
         assertTrue(prefs.setSleepSchedule(SleepSchedule(enabled = false, bedMinutes = 21 * 60, wakeMinutes = 5 * 60 + 45)))
 

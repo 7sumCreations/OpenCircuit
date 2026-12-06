@@ -18,5 +18,12 @@ class SharedPreferencesKeyValues(private val prefs: SharedPreferences) : KeyValu
 
     override fun putBoolean(key: String, value: Boolean): Boolean = prefs.edit().putBoolean(key, value).commit()
 
+    override fun putAll(strings: Map<String, String>, booleans: Map<String, Boolean>): Boolean {
+        val editor = prefs.edit()
+        strings.forEach { (key, value) -> editor.putString(key, value) }
+        booleans.forEach { (key, value) -> editor.putBoolean(key, value) }
+        return editor.commit()
+    }
+
     override fun remove(key: String): Boolean = prefs.edit().remove(key).commit()
 }

@@ -5,6 +5,7 @@ import io.github.opencircuit.app.today.TodayDashboard
 import io.github.opencircuit.app.ui.charts.HypnogramGeometry
 import io.github.opencircuit.ringkit.SkinTempBaseline
 import io.github.opencircuit.ringkit.SleepEdit
+import io.github.opencircuit.ringkit.SleepProvenance
 import io.github.opencircuit.ringkit.SleepSegment
 import io.github.opencircuit.ringkit.SleepStress
 import io.github.opencircuit.ringkit.SleepWindowCaption
@@ -246,7 +247,11 @@ object SleepPresenter {
         val tier = score?.let(WellnessBalance.Tier::of)
         val tierWord = tier?.let(TodayDashboard::tierWord)
         val plotted = HypnogramGeometry.plotted(n.hypnogram)
-        val rows = plotted.map { "${HypnogramGeometry.row(it.stage)!!.label} · ${HypnogramGeometry.span(it, zone)}" }
+        // A block the wearer entered is drawn faded; the list says so in words too, so it is not opacity alone.
+        val rows = plotted.map {
+            val entered = if (it.provenance != SleepProvenance.MEASURED) " · entered by you" else ""
+            "${HypnogramGeometry.row(it.stage)!!.label} · ${HypnogramGeometry.span(it, zone)}$entered"
+        }
         val asleep = TileNumber.DURATION.format(n.asleepMin.toDouble())
         val inBed = inBedMinutes?.let { "${TileNumber.DURATION.format(it.toDouble())} in bed" }
         val description = buildString {

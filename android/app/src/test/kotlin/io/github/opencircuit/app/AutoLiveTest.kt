@@ -746,6 +746,34 @@ class AutoLiveTest {
         }
     }
 
+    /** The app closing the link under the wearer's heart-rate measure is not the wearer's Stop: no hold, no hold line. */
+    @Test
+    fun theAppClosingTheLinkUnderTheWearersMeasureIsNotTheirStop() = runTest {
+        val visible = MutableStateFlow(true)
+        val foreground = MutableStateFlow(true)
+        var held = 0
+        val w = build(world(visible = visible, foreground = foreground, wallStart = Instant.parse("2026-10-08T14:00:00Z")), onLiveHeld = { held++ })
+        try {
+            advanceTo(1_000)
+            w.viewModel.onAction(RingAction.SyncNow)
+            runCurrent()
+            val end = untilSyncEnds(w)
+            advanceTo(end + 10_000)
+            w.session.liveMeasure.start(LiveMode.HEART_RATE)
+            runCurrent()
+            assertEquals(false, w.session.liveMeasure.state.value.auto, "the wearer took it over")
+            visible.value = false
+            foreground.value = false
+            w.session.onAppLeft(switchOn = w.prefs.disconnectAfterSync, changingConfigurations = false)
+            runCurrent()
+            assertEquals(io.github.opencircuit.ble.LinkState.Idle, w.session.state.value, "the held link closed")
+            assertEquals(0, held, "no Connection details line for a stop the wearer did not make")
+            assertEquals(false, w.session.autoLive.userHold.value, "the hero does not say the wearer stopped it")
+        } finally {
+            w.db.close()
+        }
+    }
+
     @Test
     fun leavingTheAppAfterTheSyncDecidedToKeepTheLinkStillClosesItAtTheSyncsEnd() = runTest {
         val visible = MutableStateFlow(true)
