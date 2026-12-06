@@ -52,6 +52,13 @@ data class TodayWindowInputs(
     val rr: List<QuantitySample> = emptyList(),
     val dayTemps: List<DaytimeTemperature> = emptyList(),
     val stepDeltas: List<StepSample> = emptyList(),
+    /**
+     * The nights keyed from two days before the window's first day to two days after its last, as
+     * the store's day reader looks for a day's sleep window: a night keyed outside the window can
+     * still end inside one of its days (an evening night keyed on the next day, an edit that moved a
+     * wake across midnight).
+     */
+    val nightsAround: List<TodayNight> = emptyList(),
 )
 
 /**

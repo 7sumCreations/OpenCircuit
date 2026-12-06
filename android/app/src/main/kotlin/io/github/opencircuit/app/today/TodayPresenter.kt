@@ -68,6 +68,10 @@ data class TodayUiState(
     val tiles: List<TileUi> = emptyList(),
     /** The readiness ring; null before the first load. */
     val readiness: ReadinessUi? = null,
+    /** The readiness card's range: 1 day (the ring above), 14 or 30 days ([readinessRange]). */
+    val readinessDays: Int = 1,
+    /** Readiness over [readinessDays] when 14 or 30 are picked and their load is in; null on 1 day or while it loads. */
+    val readinessRange: ReadinessRangeUi? = null,
     /** The one-sentence read of today; null before the first load (and on any day but today). */
     val synthesis: String? = null,
     /** Today's date in words ("Wednesday 30 September"). */

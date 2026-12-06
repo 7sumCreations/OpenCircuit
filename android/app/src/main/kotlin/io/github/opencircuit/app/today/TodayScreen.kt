@@ -36,6 +36,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +47,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -69,6 +75,9 @@ import androidx.compose.ui.unit.dp
 import io.github.opencircuit.app.ui.LocalTones
 import io.github.opencircuit.app.ui.Motion
 import io.github.opencircuit.app.ui.charts.Sparkline
+import io.github.opencircuit.app.ui.charts.TrendChart
+import io.github.opencircuit.app.ui.charts.TrendChartColours
+import io.github.opencircuit.app.ui.charts.TrendLegendRow
 import io.github.opencircuit.ringkit.GoalHistory
 import io.github.opencircuit.ringkit.WellnessBalance
 import java.time.LocalDate
@@ -108,6 +117,9 @@ sealed interface TodayAction {
 
     /** The detail's 14 / 30 toggle. */
     data class DetailRange(val days: Int) : TodayAction
+
+    /** The readiness card's 1 day / 14 days / 30 days toggle. */
+    data class ReadinessRange(val days: Int) : TodayAction
 
     /** Edit order on ("Edit order") or off ("Done"). */
     data class EditOrder(val on: Boolean) : TodayAction
@@ -227,7 +239,7 @@ private fun DayPage(
             return@LazyVerticalGrid
         }
         for (section in state.sections) when (section) {
-            DashboardSection.READINESS -> wide("readiness") { ReadinessCard(state.readiness.takeIf { ours }, readinessSweep, animate) }
+            DashboardSection.READINESS -> wide("readiness") { ReadinessCard(state.readiness.takeIf { ours }, readinessSweep, animate, state.readinessDays, state.readinessRange.takeIf { ours }, onAction) }
             DashboardSection.METRICS -> if (!ours || state.tiles.isEmpty()) {
                 items(TodayTile.Metric.entries.size, key = { "placeholder.$it" }) { TilePlaceholder(fontScale) }
             } else {
@@ -615,8 +627,14 @@ private val TILE_HEIGHT = 184.dp
 /** The tag of Today's scrolling list. */
 const val TODAY_LIST_TAG = "today.list"
 
-/** The tag of the readiness card. */
+/** The tag of the readiness card's one day view. */
 const val TODAY_READINESS_TAG = "today.readiness"
+
+/** The tag of the readiness card's 1 day / 14 days / 30 days toggle. */
+const val TODAY_READINESS_RANGE_TAG = "today.readiness.range"
+
+/** The tag of the readiness card's 14- or 30-day view. */
+const val TODAY_READINESS_RANGE_BODY_TAG = "today.readiness.rangeBody"
 
 /** The tag of a tile-sized placeholder shown before the first load. */
 const val TODAY_PLACEHOLDER_TAG = "today.tile.placeholder"
@@ -667,34 +685,44 @@ private fun SynthesisLine(state: TodayUiState, animate: Boolean) {
  * the ink: the tier colours are graphic colours (3:1), not text colours (4.5:1).
  */
 @Composable
-private fun ReadinessCard(readiness: ReadinessUi?, sweep: Animatable<Float, AnimationVector1D>, animate: Boolean) {
+private fun ReadinessCard(
+    readiness: ReadinessUi?,
+    sweep: Animatable<Float, AnimationVector1D>,
+    animate: Boolean,
+    days: Int = 1,
+    range: ReadinessRangeUi? = null,
+    onAction: (TodayAction) -> Unit = {},
+) {
     val tones = LocalTones.current
+    val track = Color(tones.tonal)
     Card(
-        modifier = Modifier.fillMaxWidth().testTag(TODAY_READINESS_TAG)
-            .clearAndSetSemantics { readiness?.let { contentDescription = it.description } },
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            val tierColour = when (readiness?.tier) {
-                WellnessBalance.Tier.EXCELLENT -> Color(tones.tierExcellent)
-                WellnessBalance.Tier.GOOD -> Color(tones.tierGood)
-                WellnessBalance.Tier.NEEDS_IMPROVEMENT -> Color(tones.tierNeeds)
-                null -> Color(tones.ink3)
+        Column(Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp)) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().testTag(TODAY_READINESS_RANGE_TAG)) {
+                READINESS_RANGES.forEachIndexed { i, d ->
+                    SegmentedButton(
+                        selected = days == d,
+                        onClick = { onAction(TodayAction.ReadinessRange(d)) },
+                        shape = SegmentedButtonDefaults.itemShape(i, READINESS_RANGES.size),
+                    ) { Text(if (d == 1) "1 day" else "$d days") }
+                }
             }
+        }
+        if (days > 1) {
+            ReadinessRangeBody(range, days, sweep, animate, track)
+            return@Card
+        }
+        Row(
+            Modifier.padding(16.dp).testTag(TODAY_READINESS_TAG).clearAndSetSemantics { readiness?.let { contentDescription = it.description } },
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             val target = readiness?.fraction ?: 0f
             LaunchedEffect(target) { sweep.animateTo(target, Motion.expressive(animate)) }
-            val track = Color(tones.tonal)
-            Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val stroke = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
-                    val inset = stroke.width / 2
-                    val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
-                    drawArc(track, -90f, 360f, false, Offset(inset, inset), arcSize, style = stroke)
-                    if (sweep.value > 0f) drawArc(tierColour, -90f, 360f * sweep.value, false, Offset(inset, inset), arcSize, style = stroke)
-                }
-                Text(readiness?.score?.toString() ?: "—", style = MaterialTheme.typography.headlineMedium)
-            }
+            ReadinessRing(readiness?.score, readiness?.tier, sweep, track)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(readiness?.heading ?: "Readiness", style = MaterialTheme.typography.titleMedium)
                 if (readiness?.score != null) {
@@ -713,6 +741,82 @@ private fun ReadinessCard(readiness: ReadinessUi?, sweep: Animatable<Float, Anim
                     Text(readiness?.empty ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+/** The readiness arc in the tier's colour with [score] inside ("—" with none). */
+@Composable
+private fun ReadinessRing(score: Int?, tier: WellnessBalance.Tier?, sweep: Animatable<Float, AnimationVector1D>, track: Color) {
+    val tones = LocalTones.current
+    val tierColour = when (tier) {
+        WellnessBalance.Tier.EXCELLENT -> Color(tones.tierExcellent)
+        WellnessBalance.Tier.GOOD -> Color(tones.tierGood)
+        WellnessBalance.Tier.NEEDS_IMPROVEMENT -> Color(tones.tierNeeds)
+        null -> Color(tones.ink3)
+    }
+    Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+            val inset = stroke.width / 2
+            val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
+            drawArc(track, -90f, 360f, false, Offset(inset, inset), arcSize, style = stroke)
+            if (sweep.value > 0f) drawArc(tierColour, -90f, 360f * sweep.value, false, Offset(inset, inset), arcSize, style = stroke)
+        }
+        Text(score?.toString() ?: "—", style = MaterialTheme.typography.headlineMedium)
+    }
+}
+
+/**
+ * Readiness over 14 or 30 days: the range's average in the ring, the tier in words, one sentence
+ * against usual, and the day-by-day line over the usual band (a day with no score is a gap the
+ * line bridges, never a 0). Waits with a progress bar until the range's load is in.
+ */
+@Composable
+private fun ReadinessRangeBody(range: ReadinessRangeUi?, days: Int, sweep: Animatable<Float, AnimationVector1D>, animate: Boolean, track: Color) {
+    val tones = LocalTones.current
+    Column(Modifier.padding(16.dp).testTag(TODAY_READINESS_RANGE_BODY_TAG), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (range == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Loading $days days…", style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        LaunchedEffect(range.fraction) { sweep.animateTo(range.fraction, Motion.expressive(animate)) }
+        Row(
+            Modifier.clearAndSetSemantics { contentDescription = range.description },
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ReadinessRing(range.score, range.tier, sweep, track)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Readiness, last $days days", style = MaterialTheme.typography.titleMedium)
+                range.tierWord?.let { Text("${range.glyph} $it average", style = MaterialTheme.typography.labelLarge) }
+                Text(range.synthesis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (range.score != null) {
+            val colours = TrendChartColours(
+                line = Color(tones.ink3),
+                band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                mean = MaterialTheme.colorScheme.primary,
+                accent = MaterialTheme.colorScheme.primary,
+                ring = MaterialTheme.colorScheme.surfaceContainerLowest,
+                grid = MaterialTheme.colorScheme.outlineVariant,
+                label = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            var picked by rememberSaveable(days, range.values.size) { mutableStateOf<Int?>(null) }
+            TrendChart(
+                geometry = range.chart,
+                slots = range.values.size,
+                xLabels = range.xLabels.map { it.x to it.text },
+                tickLabels = range.tickLabels,
+                colours = colours,
+                description = range.description,
+                selected = picked,
+                onSelect = { picked = it },
+                modifier = Modifier.fillMaxWidth().height(160.dp),
+            )
+            TrendLegendRow(colours)
         }
     }
 }

@@ -282,7 +282,7 @@ object TodayDashboard {
      * stores any (it has no goals screen yet, so every key reads as unset and upstream's defaults
      * answer, `GoalDefaults`).
      */
-    private val GOALS: GoalHistory.Goals = GoalHistory.Goals.fromDefaults { null }
+    internal val GOALS: GoalHistory.Goals = GoalHistory.Goals.fromDefaults { null }
 
     private val DATE_LINE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
     private val SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)

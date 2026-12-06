@@ -57,6 +57,8 @@ class TodayViewModel(
     private val prefs: AppPrefs? = null,
     /** The one-time "Health Connect export is now off" notice; null: none (tests that are not about it). */
     private val healthNotice: HealthUpgradeNotice? = null,
+    /** Readiness over a range from a load already made (its day, the range's days); a seam so tests can count the calls. */
+    private val readinessSeries: (TodayStored, LocalDate, Int, ZoneId) -> ReadinessRangeUi = ::readinessRange,
 ) : ViewModel(scope) {
 
     /** The Today screen's state. */
@@ -87,6 +89,7 @@ class TodayViewModel(
             is TodayAction.OpenDetail -> saved[DETAIL] = action.metric.name
             TodayAction.CloseDetail -> saved[DETAIL] = null
             is TodayAction.DetailRange -> if (action.days in TileDetailPresenter.RANGES) saved[DETAIL_DAYS] = action.days
+            is TodayAction.ReadinessRange -> if (action.days in READINESS_RANGES) saved[READINESS_DAYS] = action.days
             is TodayAction.EditOrder -> editing.value = action.on
             is TodayAction.MoveSection -> reorder { it.copy(sections = moved(it.sections, action.section, action.by)) }
             is TodayAction.MoveTile -> reorder { it.copy(tiles = TileOrder.moved(it.tiles, action.metric, action.by)) }
@@ -140,8 +143,9 @@ class TodayViewModel(
             saved.getStateFlow<String?>(DETAIL, null),
             saved.getStateFlow(DETAIL_DAYS, TodayTiles.WINDOW_DAYS),
         ) { name, days -> TodayTile.Metric.entries.firstOrNull { it.name == name }?.let { it to days } }.distinctUntilChanged()
-        // The tiles read two weeks; an open 30-day trend widens the one load to thirty days.
-        val window = detail.map { maxOf(TodayTiles.WINDOW_DAYS, it?.second ?: 0) }.distinctUntilChanged()
+        val readinessDays = saved.getStateFlow(READINESS_DAYS, 1)
+        // The tiles read two weeks; an open 30-day trend, or readiness over 30 days, widens the one load to thirty days.
+        val window = combine(detail, readinessDays) { open, r -> maxOf(TodayTiles.WINDOW_DAYS, open?.second ?: 0, r) }.distinctUntilChanged()
         var previous: TodayStored? = null
         // One load per revision, day shown and window; a new request cancels the one it replaces.
         val stored: Flow<TodayStored?> = combine(source?.revisions() ?: flowOf(0L), shown, window) { _, day, w -> day to w }
@@ -184,16 +188,36 @@ class TodayViewModel(
                     .copy(loading = !ready)
             }
         }
+        // Readiness over 14 or 30 days: computed only for those ranges, once per load that covers the
+        // range for the day shown (never from a narrower load); 1 day is the ring as it was.
+        val readinessUi: Flow<Pair<Int, ReadinessRangeUi?>> = combine(loads, readinessDays, shown) { s, days, day -> Triple(s, days, day) }
+            .distinctUntilChanged()
+            .map { (s, days, day) ->
+                val ready = days > 1 && s != null && s.day == day && s.windowDays >= days && s.window != null
+                days to if (ready) readinessSeries(s!!, day, days, zone()) else null
+            }
+        val opened = combine(detailUi, readinessUi) { d, r -> d to r }
         val notice: Flow<Boolean> = healthNotice?.visible ?: flowOf(false)
         val arrangement = combine(order, editing, notice) { o, e, n -> Arrangement(o, e, n) }
-        val browsing = combine(picked, marks, detailUi, arrangement) { p, m, d, a -> Browsing(p, m, d, a) }
+        val browsing = combine(picked, marks, opened, arrangement) { p, m, (d, r), a -> Browsing(p, m, d, a, r.first, r.second) }
         uiState = combine(loads, parts, dashboard, ticks, browsing) { s, parts, built, _, b ->
-            ordered(TodayPresenter.present(TodayInput(s, parts, wallClock(), zone(), built, picked = b.picked, marked = b.marked)).copy(detail = b.detail), b.arrangement)
+            ordered(
+                TodayPresenter.present(TodayInput(s, parts, wallClock(), zone(), built, picked = b.picked, marked = b.marked))
+                    .copy(detail = b.detail, readinessDays = b.readinessDays, readinessRange = b.readinessRange),
+                b.arrangement,
+            )
         }.stateIn(scope, SharingStarted.Eagerly, ordered(TodayUiState(), Arrangement(order.value, editing = false, notice = healthNotice?.visible?.value == true)))
     }
 
-    /** What the user chose on Today besides the stored data: the picked day, the marks, the open detail, and the page's arrangement. */
-    private data class Browsing(val picked: LocalDate?, val marked: Set<LocalDate>, val detail: TileDetailUi?, val arrangement: Arrangement)
+    /** What the user chose on Today besides the stored data: the picked day, the marks, the open detail, the page's arrangement, and readiness's range. */
+    private data class Browsing(
+        val picked: LocalDate?,
+        val marked: Set<LocalDate>,
+        val detail: TileDetailUi?,
+        val arrangement: Arrangement,
+        val readinessDays: Int,
+        val readinessRange: ReadinessRangeUi?,
+    )
 
     /** The saved order, Edit order, and whether the one-time Health Connect notice shows. */
     private data class Arrangement(val order: TodayOrder, val editing: Boolean, val notice: Boolean)
@@ -215,8 +239,18 @@ class TodayViewModel(
 
         /** The open detail's range in days (14 or 30). */
         const val DETAIL_DAYS = "today.detailDays"
+
+        /** The readiness card's range in days (1, 14 or 30). */
+        const val READINESS_DAYS = "today.readinessDays"
     }
 }
+
+/** The readiness card's ranges, in days: 1 is the ring as it was. */
+val READINESS_RANGES: List<Int> = listOf(1, 14, 30)
+
+/** Readiness over the [days] days ending on [day], from [stored]'s window (no read of its own). */
+internal fun readinessRange(stored: TodayStored, day: LocalDate, days: Int, zone: ZoneId): ReadinessRangeUi =
+    ReadinessSeries.present(ReadinessSeries.points(stored.trends, stored.window ?: TodayWindowInputs(), day, days, zone))
 
 /** Today's order: its sections and its tiles, each a full list. */
 data class TodayOrder(val sections: List<DashboardSection>, val tiles: List<TodayTile.Metric>)

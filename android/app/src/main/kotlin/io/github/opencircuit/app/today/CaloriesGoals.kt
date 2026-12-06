@@ -69,26 +69,41 @@ object CaloriesGoals {
     ): DayActivityUi {
         val dayStart = day.atStartOfDay(zone).toInstant()
         val isToday = day == LocalDate.ofInstant(now, zone)
-        val hasActivity = activity != null && (activity.heartRate.isNotEmpty() || activity.steps != null)
-        val steps = activity?.steps?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt()
-        val estimate = if (hasActivity) {
-            Calories.dailyEstimate(activity!!.heartRate, steps ?: 0, profile, activity.sleepWindow, activity.stepWindows, dayStart)
-        } else {
-            null
-        }
+        val steps = steps(activity)
+        val estimate = estimate(activity, dayStart, profile)
         val sleepCredit = GoalHistory.sleepCreditByDay(
             nights.map { GoalHistory.NightSleep(it.night, it.inBedStart, it.inBedEnd, it.asleepMin) }, naps, zone,
         )[dayStart]
         val progress = GoalHistory.build(
             listOf(GoalHistory.DayInput(dayStart, steps, estimate?.activeKcal, estimate?.elevatedMinutes, sleepCredit)), goals, now, zone,
         ).single()
-        val score = estimate?.let {
+        val score = score(estimate, steps, dayStart, zone, goals)
+        return DayActivityUi(calories(estimate, day, now, zone, isToday, profile), GoalsUi(rings(progress), STEPS_NOTE), score)
+    }
+
+    /**
+     * [day]'s Activity Score from its activity inputs, exactly as [present] scores it for the
+     * readiness card (the same estimate); null with no activity (no heart rate and no step total).
+     */
+    fun activityScore(activity: DayActivityInputs?, day: LocalDate, zone: ZoneId, goals: GoalHistory.Goals, profile: UserProfile): ActivityScore.Result? {
+        val dayStart = day.atStartOfDay(zone).toInstant()
+        return score(estimate(activity, dayStart, profile), steps(activity), dayStart, zone, goals)
+    }
+
+    private fun steps(activity: DayActivityInputs?): Int? = activity?.steps?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt()
+
+    /** The day's calorie estimate; null with no heart rate and no step total. */
+    private fun estimate(activity: DayActivityInputs?, dayStart: Instant, profile: UserProfile): Calories.DailyEstimate? {
+        if (activity == null || (activity.heartRate.isEmpty() && activity.steps == null)) return null
+        return Calories.dailyEstimate(activity.heartRate, steps(activity) ?: 0, profile, activity.sleepWindow, activity.stepWindows, dayStart)
+    }
+
+    private fun score(estimate: Calories.DailyEstimate?, steps: Int?, dayStart: Instant, zone: ZoneId, goals: GoalHistory.Goals): ActivityScore.Result? =
+        estimate?.let {
             ActivityScore.score(
                 ActivityScore.Input(steps ?: 0, goals.stepGoal(dayStart, zone), it.elevatedMinutes, goals.activityMinutes, it.activeKcal, goals.activeKcal),
             )
         }
-        return DayActivityUi(calories(estimate, day, now, zone, isToday, profile), GoalsUi(rings(progress), STEPS_NOTE), score)
-    }
 
     private fun calories(estimate: Calories.DailyEstimate?, day: LocalDate, now: Instant, zone: ZoneId, isToday: Boolean, profile: UserProfile): CaloriesUi {
         val qualifier = if (isToday) "so far today" else null

@@ -158,14 +158,56 @@ class TodayLoadTimingTest {
         }
     }
 
+    /**
+     * Readiness over 30 days is computed from the loaded 30-day window when the range is picked:
+     * thirty days' inputs, calorie estimates, activity scores and readiness scores, median of 7 warm
+     * runs, within [READINESS_RANGE_BUDGET_MS] on this host (so a phone about three times slower fits
+     * the screen's 250 ms). Written to `app/build/reports/readiness-range-timing.txt`.
+     */
+    @Test
+    fun thirtyDaysOfReadinessAreWithinBudget() = runBlocking {
+        val db = StoreFactory.openInMemory()
+        try {
+            val now = today.atTime(10, 0).atZone(zone).toInstant()
+            seed(LocalStore(db), SleepStore(db), now)
+            val loaded = TodayRepository({ db }).load(today, zone, 30)
+            val window = checkNotNull(loaded.window)
+
+            val first = ReadinessSeries.points(loaded.trends, window, today, 30, zone)
+            val cold = timed { ReadinessSeries.points(loaded.trends, window, today, 30, zone) }
+            val runs = (1..7).map {
+                val t0 = System.nanoTime()
+                val again = ReadinessSeries.points(loaded.trends, window, today, 30, zone)
+                assertEquals(first, again, "the same window gives the same series")
+                (System.nanoTime() - t0) / 1_000_000
+            }.sorted()
+            val median = runs[3]
+
+            assertEquals(30, first.size)
+            assertTrue(first.count { it.score != null } >= 29, "the fixture scores nearly every day, so the timing prices real work")
+            val report = buildString {
+                appendLine("ReadinessSeries over 30 days of a $days-day store (JVM host)")
+                appendLine("second run: $cold ms")
+                appendLine("7 warm runs sorted: ${runs.joinToString(", ")} ms; median $median ms")
+                appendLine("budget: $READINESS_RANGE_BUDGET_MS ms")
+            }
+            println(report)
+            File("build/reports").mkdirs()
+            File("build/reports/readiness-range-timing.txt").writeText(report)
+            assertTrue(median <= READINESS_RANGE_BUDGET_MS, "a 30-day readiness series took $median ms (median), over the $READINESS_RANGE_BUDGET_MS ms budget")
+        } finally {
+            db.close()
+        }
+    }
+
     private inline fun timed(block: () -> Unit): Long {
         val t0 = System.nanoTime()
         block()
         return (System.nanoTime() - t0) / 1_000_000
     }
 
-    /** A year of ring-shaped history; returns how many rows went in. */
-    private suspend fun seed(store: LocalStore, sleep: SleepStore, now: Instant): Int {
+    /** A year of ring-shaped history ending on 2026-09-30 in UTC; returns how many rows went in. Shared with the readiness differential. */
+    internal suspend fun seed(store: LocalStore, sleep: SleepStore, now: Instant): Int {
         val random = Random(20261021)
         var rows = 0
         for (back in days - 1 downTo 0) {
@@ -225,5 +267,8 @@ class TodayLoadTimingTest {
 
         /** Thirty daily calorie estimates on the JVM host (the range readiness is built from them). */
         const val CALORIES_RANGE_BUDGET_MS = 80L
+
+        /** A 30-day readiness series from the loaded window on the JVM host. */
+        const val READINESS_RANGE_BUDGET_MS = 80L
     }
 }
