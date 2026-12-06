@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -134,6 +138,15 @@ const val SLEEP_NAP_ADD_TAG = "sleep.napAdd"
 
 /** The tag of the [index]th nap row, which opens that nap for editing. */
 fun sleepNapRowTag(index: Int): String = "sleep.nap.$index"
+
+/** The tag of the rating card. */
+const val SLEEP_RATING_TAG = "sleep.rating"
+
+/** The tag of the row holding the nine dots. */
+const val SLEEP_RATING_DOTS_TAG = "sleep.ratingDots"
+
+/** The tag of rating dot [n] (1 to 9). */
+fun sleepRatingTag(n: Int): String = "sleep.rating.$n"
 
 /** The tag of the efficiency footer. */
 const val SLEEP_EFFICIENCY_TAG = "sleep.efficiency"
@@ -578,10 +591,56 @@ private fun NightCard(night: SleepNightUi, onAction: (SleepAction) -> Unit) {   
         night.naps.empty?.let { EmptyText(it) }
         TextButton(onClick = { onAction(SleepAction.OpenAddNap) }, modifier = Modifier.heightIn(min = 48.dp).testTag(SLEEP_NAP_ADD_TAG)) { Text("Add a nap") }
     }
+    Section("How did you sleep?", SLEEP_RATING_TAG) {
+        RatingRow(night.rating, onAction)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Poorly", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Very well", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     Text(night.efficiency, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(SLEEP_EFFICIENCY_TAG))
     if (night.notices.isNotEmpty()) {
         Column(Modifier.fillMaxWidth().testTag(SLEEP_NOTICES_TAG), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             night.notices.forEach { NoticeRow(it) }
+        }
+    }
+}
+
+/**
+ * Nine tappable dots, 1 poor to 9 great, each a 48 dp target (they wrap onto a second row on a
+ * narrow phone rather than shrink). The dots up to the rating are filled and every dot shows its
+ * number, so the rating is never colour alone; a screen reader reads "N of 9".
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RatingRow(rating: Int, onAction: (SleepAction) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().selectableGroup().testTag(SLEEP_RATING_DOTS_TAG), horizontalArrangement = Arrangement.SpaceBetween) {
+        for (n in 1..RatingDots.COUNT) {
+            val filled = RatingDots.filled(n, rating)
+            Box(
+                Modifier
+                    .sizeIn(minWidth = RatingDots.MIN_TARGET_DP.dp, minHeight = RatingDots.MIN_TARGET_DP.dp)
+                    .testTag(sleepRatingTag(n))
+                    .selectable(selected = n == rating, onClick = { onAction(SleepAction.Rate(n)) }, role = Role.RadioButton)
+                    .clearAndSetSemantics {
+                        contentDescription = RatingDots.description(n, rating)
+                        selected = n == rating
+                        role = Role.RadioButton
+                        onClick { onAction(SleepAction.Rate(n)); true }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(32.dp).background(if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        n.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }

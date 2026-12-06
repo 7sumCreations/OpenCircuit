@@ -59,6 +59,9 @@ sealed interface SleepAction {
     /** Save the window chosen in the open nap sheet. */
     data class SaveNap(val start: Instant, val end: Instant) : SleepAction
 
+    /** Rate the night shown 1 to 9. */
+    data class Rate(val score: Int) : SleepAction
+
     /** Close whatever sheet is open without saving. */
     data object CloseSheet : SleepAction
 }
@@ -133,6 +136,7 @@ class SleepViewModel(
             SleepAction.OpenAddNap -> openNap(editing = null)
             is SleepAction.OpenEditNap -> openNap(editing = action.key)
             is SleepAction.SaveNap -> saveNap(action.start, action.end)
+            is SleepAction.Rate -> rate(action.score)
             SleepAction.CloseSheet -> sheet.value = null
         }
     }
@@ -217,6 +221,23 @@ class SleepViewModel(
                     log("Sleep could not save the nap: ${result.kind}")
                     sheet.value = current.copy(saving = false, error = "The nap could not be saved. Nothing was changed.")
                 }
+            }
+        }
+    }
+
+    /** Stores [score] (1 to 9) as the wearer's rating of the night shown; the reload that follows redraws the dots. */
+    private fun rate(score: Int) {
+        val editor = editing ?: return
+        val night = latestLoad()?.night ?: return
+        if (score !in 1..RatingDots.COUNT) return
+        val zone = zone()
+        work.launch {
+            try {
+                editor.rate(night.night, score, zone)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Sleep could not save the rating: ${e::class.java.simpleName}")
             }
         }
     }

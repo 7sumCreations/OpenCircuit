@@ -98,6 +98,8 @@ data class SleepNightUi(
     val recency: SleepNotice? = null,
     /** The caveats under the card, at most two. */
     val notices: List<SleepNotice> = emptyList(),
+    /** The wearer's own 1-9 rating of the night; 0 when not rated. */
+    val rating: Int = 0,
 )
 
 /** One stage's share of the night: [text] is "1 h 32 m"; [fraction] its part of the staged time. */
@@ -282,6 +284,7 @@ object SleepPresenter {
             efficiency = "${TileNumber.WHOLE.format(n.efficiency * 100)}% efficiency · est.",
             recency = notices?.recency,
             notices = notices?.rows.orEmpty(),
+            rating = n.feelScore.coerceIn(0, RatingDots.COUNT),
         )
     }
 
