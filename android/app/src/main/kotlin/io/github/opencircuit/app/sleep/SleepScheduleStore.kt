@@ -1,6 +1,9 @@
 package io.github.opencircuit.app.sleep
 
 import io.github.opencircuit.app.data.AppPrefs
+import io.github.opencircuit.app.details.SaveEvent
+import io.github.opencircuit.app.details.SaveKind
+import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 class SleepScheduleStore(
     private val prefs: AppPrefs,
     private val log: (String) -> Unit,
+    /** Hears each change that was saved: Connection details and Copy say the kind and the time. */
+    private val record: (SaveEvent) -> Unit = {},
+    private val wallClock: () -> Instant = Instant::now,
 ) {
     private val current = MutableStateFlow(prefs.sleepSchedule)
 
@@ -37,6 +43,8 @@ class SleepScheduleStore(
             return false
         }
         current.value = next
+        // The kind and the time only: what the schedule was changed to is never written down.
+        record(SaveEvent(SaveKind.SCHEDULE_CHANGED, wallClock()))
         return true
     }
 }

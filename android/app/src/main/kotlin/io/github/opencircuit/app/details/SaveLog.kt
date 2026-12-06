@@ -6,8 +6,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.Instant
 
-/** What the wearer saved on the Sleep tab. Never a value: the kind and the time are all a line says. */
-enum class SaveKind { NIGHT_EDITED, NAP_ADDED, NAP_EDITED, RATED }
+/**
+ * What the wearer saved on the Sleep tab, or changed in the sleep schedule on Settings. Never a
+ * value: the kind and the time are all a line says.
+ */
+enum class SaveKind { NIGHT_EDITED, NAP_ADDED, NAP_EDITED, RATED, SCHEDULE_CHANGED }
 
 /**
  * One save: its [kind], when it was made and, for a save Health Connect is to hold, whether the

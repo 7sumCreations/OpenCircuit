@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
                     log = container.log,
                     saved = createSavedStateHandle(),
+                    schedule = container.sleepSchedule.schedule,
                     writesSleepToHealthConnect = container::writesSleepToHealthConnect,
                     editing = container.sleepEditor,
                     healthSwitchOn = container.healthSwitch::isOn,

@@ -18,6 +18,7 @@ internal object SaveLines {
             SaveKind.NAP_ADDED -> "nap added"
             SaveKind.NAP_EDITED -> "nap edited"
             SaveKind.RATED -> "sleep rated"
+            SaveKind.SCHEDULE_CHANGED -> "sleep schedule changed"
         }
         val queued = if (event.queuedForHealth) ", queued for Health Connect" else ""
         return "${WHEN.format(event.at.atZone(zone))} · $words$queued"

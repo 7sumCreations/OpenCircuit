@@ -155,7 +155,7 @@ class AppContainer(context: Context) {
     })
 
     /** The wearer's sleep schedule: Settings edits it, the Sleep tab's notices read it. */
-    val sleepSchedule: SleepScheduleStore = SleepScheduleStore(appPrefs, log)
+    val sleepSchedule: SleepScheduleStore = SleepScheduleStore(appPrefs, log, record = { saveLog.record(it) }, wallClock = wallNow)
 
     /**
      * Health Connect on this phone (the platform's, Android 14 and later); the one client of the
