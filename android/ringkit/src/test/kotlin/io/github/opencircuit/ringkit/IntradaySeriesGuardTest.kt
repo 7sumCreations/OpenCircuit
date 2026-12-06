@@ -128,6 +128,14 @@ class IntradaySeriesGuardTest {
     }
 
     @Test
+    fun theBucketsOwnSpanIsHalfOpenSoAReadingOnItsEndIsLeftOutAndOneOnItsStartIsKept() {
+        val span = DateInterval(at(2), at(8))
+        val b = IntradaySeries.buckets(listOf(p(at(2), 1.0), p(at(8), 9.0)), span, five, dayStart)
+        assertEquals(listOf(1.0), b.map { it.max }, "the reading on the span's end belongs to the next span")
+        assertEquals(1, b.sumOf { it.count })
+    }
+
+    @Test
     fun theTouchedBucketsOfARunMeetEdgeToEdge() {
         val d = IntradaySeries.day((0 until 30).map { p(at(it), 50.0) }, day)
         val run = d.runs.single()
