@@ -48,6 +48,7 @@ import io.github.opencircuit.app.ui.LocalTones
 import io.github.opencircuit.app.ui.Motion
 import io.github.opencircuit.app.ui.charts.TrendChart
 import io.github.opencircuit.app.ui.charts.TrendChartColours
+import io.github.opencircuit.app.ui.charts.TrendLegendRow
 
 /** The tag of a tile's trend screen. */
 const val TODAY_DETAIL_TAG = "today.detail"
@@ -155,25 +156,27 @@ private fun ChartCard(detail: TileDetailUi) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                val colours = TrendChartColours(
+                    line = Color(tones.ink3),
+                    band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    mean = MaterialTheme.colorScheme.primary,
+                    accent = MaterialTheme.colorScheme.primary,
+                    ring = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    grid = MaterialTheme.colorScheme.outlineVariant,
+                    label = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TrendChart(
                     geometry = detail.chart,
                     slots = detail.rows.size,
                     xLabels = detail.xLabels.map { it.x to it.text },
                     tickLabels = detail.tickLabels,
-                    colours = TrendChartColours(
-                        line = Color(tones.ink3),
-                        band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        mean = MaterialTheme.colorScheme.primary,
-                        accent = MaterialTheme.colorScheme.primary,
-                        ring = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        grid = MaterialTheme.colorScheme.outlineVariant,
-                        label = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
+                    colours = colours,
                     description = detail.description,
                     selected = picked,
                     onSelect = { picked = it },
                     modifier = Modifier.fillMaxWidth().height(220.dp).testTag(TODAY_DETAIL_CHART_TAG),
                 )
+                TrendLegendRow(colours)
             }
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
                 Text(detail.usual, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))

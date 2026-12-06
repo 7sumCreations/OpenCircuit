@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.opencircuit.app.ui.LocalTones
 import io.github.opencircuit.app.ui.charts.TrendChart
 import io.github.opencircuit.app.ui.charts.TrendChartColours
+import io.github.opencircuit.app.ui.charts.TrendLegendRow
 
 /** The tag of the whole trend section. */
 const val SLEEP_TRENDS_TAG = "sleep.trends"
@@ -67,13 +68,28 @@ internal fun SleepTrendsSection(trends: SleepTrendsUi, onAction: (SleepAction) -
             }
         }
         Text(trends.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The legend explains the dashed bridge and the two dots the daily lines draw; a 1 day card has none of them.
+        if (trends.days > 1 && trends.cards.any { it.chart != null }) TrendLegendRow(trendColours())
         trends.cards.forEachIndexed { i, card -> TrendCard(i, card, trends.days) }
     }
 }
 
 @Composable
-private fun TrendCard(index: Int, card: TrendCardUi, days: Int) {
+private fun trendColours(): TrendChartColours {
     val tones = LocalTones.current
+    return TrendChartColours(
+        line = Color(tones.ink3),
+        band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+        mean = MaterialTheme.colorScheme.primary,
+        accent = MaterialTheme.colorScheme.primary,
+        ring = MaterialTheme.colorScheme.surfaceContainerLowest,
+        grid = MaterialTheme.colorScheme.outlineVariant,
+        label = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun TrendCard(index: Int, card: TrendCardUi, days: Int) {
     var picked by rememberSaveable(card.title, days) { mutableStateOf<Int?>(null) }
     Card(
         modifier = Modifier.fillMaxWidth().testTag(sleepTrendCardTag(index)),
@@ -95,15 +111,7 @@ private fun TrendCard(index: Int, card: TrendCardUi, days: Int) {
                     slots = card.values.size,
                     xLabels = card.xLabels.map { it.x to it.text },
                     tickLabels = card.tickLabels,
-                    colours = TrendChartColours(
-                        line = Color(tones.ink3),
-                        band = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        mean = MaterialTheme.colorScheme.primary,
-                        accent = MaterialTheme.colorScheme.primary,
-                        ring = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        grid = MaterialTheme.colorScheme.outlineVariant,
-                        label = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
+                    colours = trendColours(),
                     description = card.description,
                     selected = picked,
                     onSelect = { picked = it },

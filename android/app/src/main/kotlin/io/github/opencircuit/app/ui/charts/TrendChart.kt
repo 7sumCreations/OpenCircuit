@@ -3,8 +3,17 @@ package io.github.opencircuit.app.ui.charts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -78,12 +87,24 @@ fun TrendChart(
             )
         }
         val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        // The dashed bridges go under the solid line: only across missing days that sit between two days with data.
+        for (bridge in geometry.bridges) {
+            drawLine(
+                colours.line, at(bridge.from), at(bridge.to), strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+            )
+        }
         for (segment in geometry.segments) {
             val path = Path()
             segment.forEachIndexed { i, p -> at(p).let { if (i == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
             drawPath(path, colours.line, style = stroke)
         }
         for (dot in geometry.dots) drawCircle(colours.line, radius = 3.dp.toPx(), center = at(dot))
+        // Each day with data is an outlined dot (the card's own colour inside, the line's colour round it).
+        for (dot in geometry.dayDots) {
+            drawCircle(colours.ring, radius = 4.dp.toPx(), center = at(dot))
+            drawCircle(colours.line, radius = 4.dp.toPx(), center = at(dot), style = Stroke(width = 1.5.dp.toPx()))
+        }
         geometry.newest?.let {
             drawCircle(colours.ring, radius = 8.dp.toPx(), center = at(it))
             drawCircle(colours.accent, radius = 6.dp.toPx(), center = at(it))
@@ -96,6 +117,41 @@ fun TrendChart(
             val text = measurer.measure(label, labelStyle)
             val x = (fx * w - text.size.width / 2f).coerceIn(0f, (w - text.size.width).coerceAtLeast(0f))
             drawText(text, topLeft = Offset(x, h + 6.dp.toPx()))
+        }
+    }
+}
+
+/** The tag of the legend row under a trend chart. */
+const val TREND_LEGEND_TAG = "chart.legend"
+
+/**
+ * The legend under a daily trend chart: a swatch and a plain sentence for each of its three marks
+ * ([TrendLegend.items]), so a dashed line or a dot never has to be guessed at. The sentences are
+ * text, so a screen reader reads them and they follow the font size.
+ */
+@Composable
+fun TrendLegendRow(colours: TrendChartColours, modifier: Modifier = Modifier) {
+    Column(modifier.testTag(TREND_LEGEND_TAG), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for ((mark, words) in TrendLegend.items) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Canvas(Modifier.size(width = 24.dp, height = 12.dp).clearAndSetSemantics { }) {
+                    val mid = size.height / 2
+                    when (mark) {
+                        TrendLegend.Mark.BRIDGE -> drawLine(
+                            colours.line, Offset(0f, mid), Offset(size.width, mid), strokeWidth = 2.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                        )
+                        TrendLegend.Mark.DAY -> {
+                            drawCircle(colours.ring, radius = 4.dp.toPx(), center = Offset(size.width / 2, mid))
+                            drawCircle(colours.line, radius = 4.dp.toPx(), center = Offset(size.width / 2, mid), style = Stroke(width = 1.5.dp.toPx()))
+                        }
+                        TrendLegend.Mark.LATEST -> {
+                            drawCircle(colours.accent, radius = 5.dp.toPx(), center = Offset(size.width / 2, mid))
+                        }
+                    }
+                }
+                Text(words, style = MaterialTheme.typography.bodySmall, color = colours.label)
+            }
         }
     }
 }
