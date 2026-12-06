@@ -71,6 +71,10 @@ object OnboardingPages {
                 "No account, no subscription, no cloud.",
                 "Today is your start screen: your latest heart rate and blood oxygen, a readiness score, and tiles you can tap for 14- or 30-day trends. " +
                     "Swipe or use the arrows to look at earlier days. While Today is open in the daytime, live heart rate starts by itself once the ring has synced.",
+                "The Sleep tab shows each night: its stages, when you fell asleep and woke, and how it compares with your usual. " +
+                    "Use Edit night if the times are wrong, Add a nap for a daytime sleep, and the dots to rate how you slept.",
+                "Tap Measure heart rate on Today for a reading now. Edit dashboard hides or reorders Today's cards, " +
+                    "and Appearance in Settings switches to dark.",
             ),
         ),
         OnboardingPage(
