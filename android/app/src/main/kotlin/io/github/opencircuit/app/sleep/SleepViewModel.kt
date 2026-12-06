@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import io.github.opencircuit.app.ring.everyMinute
 import io.github.opencircuit.app.today.DashboardFacts
 import io.github.opencircuit.app.today.TodaySession
+import io.github.opencircuit.ringkit.SleepEdit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -38,6 +40,15 @@ sealed interface SleepAction {
 
     /** The strip reached its earlier end: load a month further back. */
     data object LoadEarlier : SleepAction
+
+    /** Open the edit sheet over the night shown. */
+    data object OpenEditNight : SleepAction
+
+    /** Save the times chosen in the open edit sheet. */
+    data class SaveNight(val times: SleepEdit.Times) : SleepAction
+
+    /** Close whatever sheet is open without saving. */
+    data object CloseSheet : SleepAction
 }
 
 /**
@@ -71,6 +82,8 @@ class SleepViewModel(
     private val noticeContext: CoroutineContext = Dispatchers.Default,
     /** Works out one night's notices; a seam so a test can hold a computation open. */
     private val computeNotices: suspend (SleepNoticeInput) -> SleepNoticeResult = { SleepNotices.compute(it) },
+    /** The writes behind the sheets; null opens none. */
+    private val editing: SleepEditing? = null,
 ) : ViewModel(scope) {
 
     /** The Sleep tab's state. */
@@ -79,15 +92,78 @@ class SleepViewModel(
     /** How many days before the night shown the strip loads; widened a month at a time, back to the default on the latest night. */
     private val stripBack = MutableStateFlow(SleepRepository.STRIP_BACK_DAYS)
 
+    /** The sheet open over the screen. */
+    private val sheet = MutableStateFlow<SleepSheetUi?>(null)
+
+    /** Where the writes run: the view model's own scope. */
+    private val work: CoroutineScope = scope
+
+    /** The last load, for the night a sheet opens on. */
+    private lateinit var latestLoad: () -> SleepStored?
+
     fun onAction(action: SleepAction) {
         when (action) {
-            is SleepAction.SelectNight -> saved[PICKED_DAY] = action.day.toEpochDay()
+            is SleepAction.SelectNight -> {
+                sheet.value = null
+                saved[PICKED_DAY] = action.day.toEpochDay()
+            }
             // Set to null, never removed: a removed key stops updating the flow already handed out.
             SleepAction.ShowLatest -> {
+                sheet.value = null
                 saved[PICKED_DAY] = null
                 stripBack.value = SleepRepository.STRIP_BACK_DAYS
             }
             SleepAction.LoadEarlier -> stripBack.value += SleepRepository.STRIP_BACK_DAYS
+            SleepAction.OpenEditNight -> openEditNight()
+            is SleepAction.SaveNight -> saveNight(action.times)
+            SleepAction.CloseSheet -> sheet.value = null
+        }
+    }
+
+    private fun openEditNight() {
+        val editor = editing ?: return
+        val night = latestLoad()?.night ?: return
+        val zone = zone()
+        work.launch {
+            val opened = try {
+                editor.openNight(night.night, zone)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Sleep could not open the edit: ${e::class.java.simpleName}")
+                null
+            } ?: return@launch
+            // The night shown may have changed while the sheet was being worked out.
+            if (latestLoad()?.night?.night != night.night) return@launch
+            val onset = if (night.onset.isAfter(SleepEdit.DISTANT_PAST)) night.onset else night.inBedStart
+            sheet.value = SleepSheetUi.EditNight(night.night, opened, SleepEdit.Times(night.inBedStart, onset, night.wake), zone)
+        }
+    }
+
+    private fun saveNight(times: SleepEdit.Times) {
+        val editor = editing ?: return
+        val open = sheet.value as? SleepSheetUi.EditNight ?: return
+        if (open.saving) return
+        sheet.value = open.copy(saving = true, error = null)
+        work.launch {
+            val result = try {
+                editor.saveNight(open.night, times, open.opened, open.zone)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NightSave.Failed(e::class.java.simpleName)
+            }
+            val current = sheet.value as? SleepSheetUi.EditNight
+            if (current?.night != open.night) return@launch
+            when (result) {
+                is NightSave.Saved, NightSave.Unchanged, NightSave.NoNight -> sheet.value = null
+                is NightSave.Rejected -> sheet.value = current.copy(saving = false, error = SleepEditWords.night(result.reason, open.opened.bounds, open.zone))
+                NightSave.NothingStaged -> sheet.value = current.copy(saving = false, error = "This window leaves no sleep to record. Nothing was changed.")
+                is NightSave.Failed -> {
+                    log("Sleep could not save the edit: ${result.kind}")
+                    sheet.value = current.copy(saving = false, error = "The edit could not be saved. Nothing was changed.")
+                }
+            }
         }
     }
 
@@ -114,6 +190,7 @@ class SleepViewModel(
             .catch { e -> log("Sleep stopped watching the store: ${e::class.java.simpleName}") }
             .onStart { emit(null) }
         val loads = stored.shareIn(scope, SharingStarted.Eagerly, replay = 1)
+        latestLoad = { loads.replayCache.lastOrNull() }
         val sharedSession = session.shareIn(scope, SharingStarted.Eagerly, replay = 1)
         val facts = sharedSession.map(DashboardFacts::of).distinctUntilChanged()
         val waiting = sharedSession.map { it.log.lastOrNull()?.nightsWaiting ?: 0 }.distinctUntilChanged()
@@ -137,8 +214,8 @@ class SleepViewModel(
                 }
             }
             .onStart { emit(null) }
-        uiState = combine(loads, facts, ticks, notices) { s, f, _, n ->
-            SleepPresenter.present(SleepInput(s, f.lastSyncAt, f.syncKnown, wallClock(), zone(), n))
+        uiState = combine(loads, facts, ticks, notices, sheet) { s, f, _, n, open ->
+            SleepPresenter.present(SleepInput(s, f.lastSyncAt, f.syncKnown, wallClock(), zone(), n)).copy(sheet = open)
         }.stateIn(scope, SharingStarted.Eagerly, SleepUiState())
     }
 

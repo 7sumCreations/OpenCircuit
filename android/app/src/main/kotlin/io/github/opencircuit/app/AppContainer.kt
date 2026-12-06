@@ -16,6 +16,7 @@ import io.github.opencircuit.app.data.RingAddress
 import io.github.opencircuit.app.data.RememberedRingStore
 import io.github.opencircuit.app.data.SharedPreferencesKeyValues
 import io.github.opencircuit.app.details.DetailsSources
+import io.github.opencircuit.app.details.SaveLog
 import io.github.opencircuit.app.details.StorageSource
 import io.github.opencircuit.app.details.storeFileBytes
 import io.github.opencircuit.app.health.HealthAccess
@@ -38,6 +39,8 @@ import io.github.opencircuit.health.WriteGeneration
 import io.github.opencircuit.app.session.RingSessionController
 import io.github.opencircuit.app.session.RingSessions
 import io.github.opencircuit.app.sync.SessionHistory
+import io.github.opencircuit.app.sleep.SleepEditing
+import io.github.opencircuit.app.sleep.SleepEditor
 import io.github.opencircuit.app.sleep.SleepRepository
 import io.github.opencircuit.app.sleep.SleepSource
 import io.github.opencircuit.app.today.TodayRepository
@@ -200,6 +203,23 @@ class AppContainer(context: Context) {
      * under.
      */
     val healthFlush: HealthFlush = HealthFlush({ launchRepairs.join(); healthWriter.flush() }, appScope, log, enabled = healthSwitch::isOn)
+
+    /** What the wearer saved on the Sleep tab since the app started: Connection details and Copy read it. */
+    val saveLog: SaveLog = SaveLog()
+
+    /**
+     * The Sleep tab's writes (a night edit, a nap, the rating) over the one database. Each asks
+     * Health Connect for a write only through [healthFlush], which does nothing while the switch is off.
+     */
+    val sleepEditor: SleepEditing = SleepEditor(
+        database = { database.await() },
+        ringIds = { listOfNotNull(rememberedRings.load()?.address?.let { RingAddress.normalized(it) ?: it }) },
+        wallClock = wallNow,
+        requestHealthWrite = healthFlush::request,
+        healthOn = healthSwitch::isOn,
+        record = saveLog::record,
+        io = Dispatchers.IO,
+    )
 
     /**
      * Whether Health Connect is there and which WRITE permissions are granted; read now, on each

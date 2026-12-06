@@ -190,7 +190,7 @@ fun SleepScreen(state: SleepUiState, onAction: (SleepAction) -> Unit, modifier: 
             val night = state.night
             val empty = state.empty
             when {
-                night != null -> NightCard(night)
+                night != null -> NightCard(night, onAction)
                 empty != null -> EmptyCard(empty, onAction)
                 else -> Card(
                     modifier = Modifier.fillMaxWidth().height(LOADING_HEIGHT).testTag(SLEEP_LOADING_TAG).clearAndSetSemantics { },
@@ -201,6 +201,7 @@ fun SleepScreen(state: SleepUiState, onAction: (SleepAction) -> Unit, modifier: 
     }
     val strip = state.strip
     if (picking && strip != null) NightPicker(strip, onAction) { picking = false }
+    SleepSheetHost(state.sheet, onAction)
 }
 
 private val LOADING_HEIGHT = 280.dp
@@ -370,7 +371,7 @@ private fun StatRow(stats: List<Stat>) {
 }
 
 @Composable
-private fun NightCard(night: SleepNightUi) {
+private fun NightCard(night: SleepNightUi, onAction: (SleepAction) -> Unit) {
     val tones = LocalTones.current
     val stages = LocalStageTones.current
     fun stageColour(row: HypnogramGeometry.Row): Color = Color(
@@ -422,8 +423,13 @@ private fun NightCard(night: SleepNightUi) {
                     }
                 }
             }
-            if (night.edited) {
-                Text("Edited", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                if (night.edited) {
+                    Text("Edited", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                } else {
+                    Box(Modifier.size(1.dp))
+                }
+                TextButton(onClick = { onAction(SleepAction.OpenEditNight) }, modifier = Modifier.heightIn(min = 48.dp).testTag(SLEEP_EDIT_TAG)) { Text("Edit night") }
             }
             if (!night.hasTimeline) {
                 Text(SLEEP_NO_TIMELINE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

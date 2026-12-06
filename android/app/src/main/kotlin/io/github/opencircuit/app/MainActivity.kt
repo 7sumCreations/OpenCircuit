@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     log = container.log,
                     saved = createSavedStateHandle(),
                     writesSleepToHealthConnect = container::writesSleepToHealthConnect,
+                    editing = container.sleepEditor,
                 )
             }
         }

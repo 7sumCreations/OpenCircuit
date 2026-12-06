@@ -24,6 +24,8 @@ data class SleepUiState(
     val empty: SleepEmptyUi? = null,
     /** The night browser: the strip, previous and next; null with no night stored at all. */
     val strip: SleepStripUi? = null,
+    /** The sheet open over the screen, or null. */
+    val sheet: SleepSheetUi? = null,
 )
 
 /**
