@@ -43,6 +43,9 @@ import io.github.opencircuit.app.ring.LinkAction
 import io.github.opencircuit.app.ring.RingAction
 import io.github.opencircuit.app.ring.RingScreen
 import io.github.opencircuit.app.ring.RingViewModel
+import io.github.opencircuit.app.sleep.SleepAction
+import io.github.opencircuit.app.sleep.SleepScreen
+import io.github.opencircuit.app.sleep.SleepViewModel
 import io.github.opencircuit.app.settings.SettingsAction
 import io.github.opencircuit.app.settings.SettingsScreen
 import io.github.opencircuit.app.settings.SettingsViewModel
@@ -131,6 +134,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val sleepViewModel: SleepViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                SleepViewModel(
+                    source = container.sleepSource,
+                    session = todaySession(container.ringSessions),
+                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                    wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                    log = container.log,
+                    saved = createSavedStateHandle(),
+                )
+            }
+        }
+    }
+
     // Registered before the activity starts, as the result API requires.
     private val nearbyDevicesRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         ringViewModel.onPermissionResult(permissionReader.read())
@@ -174,7 +192,14 @@ class MainActivity : ComponentActivity() {
                     }
                     val back = AppNavigation.back(destination)
                     BackHandler(enabled = back != null) { back?.let { destination = it } }
-                    AppShell(current = destination, onSelect = { destination = it }) { inner ->
+                    AppShell(
+                        current = destination,
+                        onSelect = {
+                            // Tapping the Sleep tab opens the latest night; a night picked from Today's tile is only for that visit.
+                            if (it == Destination.Sleep && destination != Destination.Sleep) sleepViewModel.onAction(SleepAction.ShowLatest)
+                            destination = it
+                        },
+                    ) { inner ->
                         when (destination) {
                             Destination.Today -> {
                                 // Live heart rate after a sync runs only while Today is resumed (AutoLive).
@@ -191,6 +216,11 @@ class MainActivity : ComponentActivity() {
                                     onAction = {
                                         when (it) {
                                             TodayAction.OpenRing -> destination = Destination.Ring
+                                            // The sleep tile: the Sleep tab opens on the night that ended on the shown day.
+                                            is TodayAction.OpenSleep -> {
+                                                sleepViewModel.onAction(SleepAction.SelectNight(it.day))
+                                                destination = Destination.Sleep
+                                            }
                                             // The notice's Open Settings: the tab opens, and the notice is dismissed.
                                             TodayAction.OpenSettings -> {
                                                 todayViewModel.onAction(it)
@@ -203,8 +233,10 @@ class MainActivity : ComponentActivity() {
                                     animate = !reducedMotion(),
                                 )
                             }
-                            // The Sleep screen arrives with its view model in the next commits.
-                            Destination.Sleep -> Unit
+                            Destination.Sleep -> {
+                                val state by sleepViewModel.uiState.collectAsStateWithLifecycle()
+                                SleepScreen(state = state, onAction = sleepViewModel::onAction, modifier = inner)
+                            }
                             Destination.Ring -> {
                                 val state by ringViewModel.uiState.collectAsStateWithLifecycle()
                                 RingScreen(

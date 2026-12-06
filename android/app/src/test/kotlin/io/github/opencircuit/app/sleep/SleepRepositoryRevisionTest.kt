@@ -109,7 +109,7 @@ class SleepRepositoryRevisionTest {
             assertEquals(day("2026-12-06"), missing.newestNight)
             assertEquals(LocalDate.parse("2026-12-03"), missing.day)
             val there = repository.load(LocalDate.parse("2026-12-06"), utc)
-            assertEquals(day("2026-12-06"), there.night!!.night)
+            assertEquals(day("2026-12-06"), assertNotNull(there.night).night)
         } finally {
             db.close()
         }

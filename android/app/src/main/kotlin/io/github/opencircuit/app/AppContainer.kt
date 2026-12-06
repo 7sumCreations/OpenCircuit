@@ -38,6 +38,8 @@ import io.github.opencircuit.health.WriteGeneration
 import io.github.opencircuit.app.session.RingSessionController
 import io.github.opencircuit.app.session.RingSessions
 import io.github.opencircuit.app.sync.SessionHistory
+import io.github.opencircuit.app.sleep.SleepRepository
+import io.github.opencircuit.app.sleep.SleepSource
 import io.github.opencircuit.app.today.TodayRepository
 import io.github.opencircuit.app.today.TodaySource
 import io.github.opencircuit.app.sync.StoreHistory
@@ -101,6 +103,9 @@ class AppContainer(context: Context) {
 
     /** What the Today screen reads, over the app's one database (so every writer's changes reach it). */
     val todaySource: TodaySource = TodayRepository({ database.await() })
+
+    /** What the Sleep tab reads, over the same one database. */
+    val sleepSource: SleepSource = SleepRepository({ database.await() })
 
     /**
      * Links to a ring over the phone's Bluetooth (`:ble`'s Android factory). In debug builds the
