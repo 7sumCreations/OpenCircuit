@@ -82,6 +82,18 @@ class SleepRepositoryDetailTest {
     }
 
     @Test
+    fun aNightWithNoValidApneaWindowCarriesNoApneaSummaryAndOneWithWindowsDoes() = withStore { db, repo ->
+        save(db, day("2026-12-05"))
+        save(db, day("2026-12-06"))
+        assertNull(assertNotNull(repo.load(null, utc, 30).night).osa, "no valid window: nothing to show")
+        SleepStore(db).applyOSASummary(io.github.opencircuit.ringkit.OSASpO2.NightSummary(95.0, 88.0, 420.0, 6.5, 12, 7.0), now)
+        val osa = assertNotNull(assertNotNull(repo.load(null, utc, 30).night).osa)
+        assertEquals(12, osa.validWindows)
+        assertEquals(88.0, osa.minSpO2)
+        assertNull(assertNotNull(repo.load(LocalDate.parse("2026-12-05"), utc, 30).night).osa, "the earlier night has none")
+    }
+
+    @Test
     fun theSkinTemperatureIsReportedAgainstTheEarlierNightsOnceThreeExist() = withStore { db, repo ->
         for ((i, d) in listOf("2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05").withIndex()) save(db, day(d), skinTempC = 35.0 + i * 0.0)
         save(db, day("2026-12-06"), skinTempC = 35.4)
