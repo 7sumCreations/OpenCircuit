@@ -225,6 +225,13 @@ data class NightRekeyOutcome(val examined: Int, val moved: Int, val skipped: Int
  */
 data class RederivedNight(val night: Instant, val upgradedAsleepSeconds: Double)
 
+/**
+ * What saving a wearer's night edit together with its queued Health write did: no night is stored
+ * for that day; the three times were the night's current ones to the picker minute, so nothing was
+ * written or queued; or the edit was stored and its Health write queued, as one unit.
+ */
+enum class SleepEditSaveOutcome { NO_NIGHT, UNCHANGED, SAVED }
+
 /** Why a sleep write was refused (upstream `StoreError`). Nothing was written when one is thrown. */
 sealed class SleepStoreException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     /**
