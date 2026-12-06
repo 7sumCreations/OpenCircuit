@@ -1,6 +1,7 @@
 package io.github.opencircuit.app.settings
 
 import androidx.lifecycle.ViewModel
+import io.github.opencircuit.app.data.Appearance
 import io.github.opencircuit.app.health.HealthAccessState
 import io.github.opencircuit.app.health.HealthCardInput
 import io.github.opencircuit.app.health.HealthCardPresenter
@@ -36,6 +37,8 @@ data class SettingsUiState(
     val saveError: String? = null,
     /** The Sleep schedule card. */
     val schedule: ScheduleUi = ScheduleUi(),
+    /** The Appearance card's choice. */
+    val appearance: Appearance = Appearance.SYSTEM,
 )
 
 /** The cards of the Settings tab, in the order [ORDER] draws them. */
@@ -110,6 +113,9 @@ sealed interface SettingsAction {
 
     /** Chose a wake time, [minutes] since local midnight. */
     data class SetWakeTime(val minutes: Int) : SettingsAction
+
+    /** Chose how the app is drawn: System, Light or Dark. */
+    data class SetAppearance(val choice: Appearance) : SettingsAction
 }
 
 /** The Settings tab's state from the switch and the Health Connect card's sources. Pure. */
@@ -155,6 +161,8 @@ class SettingsViewModel(
     clockTicks: Flow<Unit> = everyMinute(),
     /** The wearer's sleep schedule; null shows the defaults and changes nothing. */
     private val schedule: SleepScheduleStore? = null,
+    /** How the app is drawn; null shows System and changes nothing. */
+    private val appearance: AppearanceStore? = null,
 ) : ViewModel(scope) {
 
     private val saveError = MutableStateFlow<String?>(null)
@@ -172,11 +180,15 @@ class SettingsViewModel(
         },
         schedule?.schedule ?: flowOf(SleepSchedule()),
         scheduleError,
-    ) { state, sleep, error -> state.copy(schedule = ScheduleUi.of(sleep, error)) }.stateIn(
+        appearance?.appearance ?: flowOf(Appearance.SYSTEM),
+    ) { state, sleep, error, look -> state.copy(schedule = ScheduleUi.of(sleep, error), appearance = look) }.stateIn(
         scope,
         SharingStarted.Eagerly,
         SettingsPresenter.present(switch.isOn(), health.access.value, health.flush.value, wallClock(), saveError = null)
-            .copy(schedule = ScheduleUi.of(schedule?.schedule?.value ?: SleepSchedule(), saveError = null)),
+            .copy(
+                schedule = ScheduleUi.of(schedule?.schedule?.value ?: SleepSchedule(), saveError = null),
+                appearance = appearance?.appearance?.value ?: Appearance.SYSTEM,
+            ),
     )
 
     /** Handles a Settings action; the permission screen and Health Connect's settings page are the activity's. */
@@ -193,6 +205,7 @@ class SettingsViewModel(
             is SettingsAction.SetScheduleEnabled -> changed { it.setEnabled(action.on) }
             is SettingsAction.SetBedTime -> changed { it.setBed(action.minutes) }
             is SettingsAction.SetWakeTime -> changed { it.setWake(action.minutes) }
+            is SettingsAction.SetAppearance -> appearance?.set(action.choice)
         }
     }
 

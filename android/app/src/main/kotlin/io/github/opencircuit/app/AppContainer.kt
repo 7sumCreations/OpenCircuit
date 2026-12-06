@@ -40,6 +40,7 @@ import io.github.opencircuit.health.JetpackHealthConnect
 import io.github.opencircuit.health.RingDevice
 import io.github.opencircuit.health.WriteGeneration
 import io.github.opencircuit.app.session.RingSessionController
+import io.github.opencircuit.app.settings.AppearanceStore
 import io.github.opencircuit.app.session.RingSessions
 import io.github.opencircuit.app.sync.SessionHistory
 import io.github.opencircuit.app.sleep.SleepEditing
@@ -159,6 +160,9 @@ class AppContainer(context: Context) {
 
     /** The wearer's sleep schedule: Settings edits it, the Sleep tab's notices read it. */
     val sleepSchedule: SleepScheduleStore = SleepScheduleStore(appPrefs, log, record = { saveLog.record(it) }, wallClock = wallNow)
+
+    /** How the app is drawn (System / Light / Dark): Settings edits it, the theme reads it. A preference, so it leaves no diagnostics line. */
+    val appearance: AppearanceStore = AppearanceStore(appPrefs, log)
 
     /**
      * Health Connect on this phone (the platform's, Android 14 and later); the one client of the

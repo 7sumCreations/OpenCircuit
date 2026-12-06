@@ -33,7 +33,8 @@ the details of each screen, see [`ANDROID.md`](ANDROID.md).
 | Can | Show a real Storage count in Copy connection details every time, or say "counting…" or "couldn't count the store (reason)" (next release) |
 | Can | Keep the link closed for as long as you are away when "Disconnect after syncing" is on, and show when it closed under "Closed on leaving" (next release) |
 | Can | Show the Ring tab's last night as "Asleep 7 h 21 m · est. 23:41 → 07:02": time asleep, and an estimated window (next release) |
-| Can't yet | Show bed and wake times on Today, a 1-day view or a dark theme: none exist yet |
+| Can | Draw the app light or dark: Settings → Appearance offers System (follows your phone), Light and Dark; the choice applies at once and is kept (next release) |
+| Can't yet | Show bed and wake times on Today or a 1-day view: neither exists yet |
 | Can't yet | Use Health Connect inside a GrapheneOS private space; Health Connect may be unavailable there, and the card says so. Install OpenCircuit in your main profile |
 | Can't yet | Tell sleep exactly: sleep and its window are estimates from the ring's readings |
 | Can't yet | Sync in the background. Keep the app open while it syncs; leaving it pauses the sync until you come back |

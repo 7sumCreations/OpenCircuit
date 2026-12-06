@@ -51,7 +51,7 @@ fun SettingsScreen(state: SettingsUiState, onAction: (SettingsAction) -> Unit, m
         ) {
             for (card in SettingsCard.ORDER) {
                 when (card) {
-                    SettingsCard.APPEARANCE -> AppearanceSlot()
+                    SettingsCard.APPEARANCE -> AppearanceCard(state.appearance, onAction)
                     SettingsCard.SLEEP_SCHEDULE -> SleepScheduleCard(state.schedule, onAction)
                     SettingsCard.HEALTH_CONNECT -> HealthConnectCards(state, onAction)
                 }
@@ -68,13 +68,6 @@ fun SettingsScreen(state: SettingsUiState, onAction: (SettingsAction) -> Unit, m
         }
     }
 }
-
-/**
- * Where the Appearance card goes: first on the tab. It draws nothing until the card exists, so no
- * control is shown that does nothing.
- */
-@Composable
-private fun AppearanceSlot() = Unit
 
 /** "Send to Health Connect" with what ON or OFF means, and the Health Connect card under it only while ON. */
 @Composable

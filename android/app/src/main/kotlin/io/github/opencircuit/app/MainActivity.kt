@@ -5,16 +5,20 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +116,7 @@ class MainActivity : ComponentActivity() {
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
                     schedule = container.sleepSchedule,
+                    appearance = container.appearance,
                 )
             }
         }
@@ -180,7 +185,18 @@ class MainActivity : ComponentActivity() {
         // Read synchronously, before the first frame, so onboarding never flashes.
         val launch = LaunchFlow(container.appPrefs, container.log)
         setContent {
-            OpenCircuitTheme {
+            // The chosen appearance applies at once, everywhere; System follows the phone.
+            val appearance by container.appearance.appearance.collectAsStateWithLifecycle()
+            val dark = appearance.isDark(systemDark = isSystemInDarkTheme())
+            // The bars' icons follow the app, not the phone, when the two differ.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(Color.argb(0xe6, 0xFF, 0xFF, 0xFF), Color.argb(0x80, 0x1b, 0x1b, 0x1b)) { dark },
+                )
+                onDispose { }
+            }
+            OpenCircuitTheme(dark = dark) {
                 var destination by rememberSaveable { mutableStateOf(launch.start) }
                 if (!AppNavigation.runsSession(destination)) {
                     OnboardingScreen(onDone = { destination = launch.finishOnboarding() })

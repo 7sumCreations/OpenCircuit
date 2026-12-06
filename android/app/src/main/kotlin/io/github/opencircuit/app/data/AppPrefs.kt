@@ -73,6 +73,15 @@ interface AppPrefs {
 
     /** Saves the schedule; false when a time is not a time of day or the file could not be written (nothing is then partly saved). */
     fun setSleepSchedule(schedule: SleepSchedule): Boolean
+
+    /**
+     * How the app is drawn (`appearance.v1`): System until the wearer chooses Light or Dark, and a
+     * word this build does not know, or a value of another type, reads as System.
+     */
+    val appearance: Appearance
+
+    /** Saves the choice; false when the file could not be written. */
+    fun setAppearance(choice: Appearance): Boolean
 }
 
 /** [AppPrefs] over [KeyValues]. */
@@ -127,7 +136,12 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
         return saved.all { it }
     }
 
+    override val appearance: Appearance get() = Appearance.of(values.string(APPEARANCE))
+
+    override fun setAppearance(choice: Appearance): Boolean = values.putString(APPEARANCE, choice.word)
+
     private companion object {
+        const val APPEARANCE = "appearance.v1"
         const val SLEEP_SCHEDULE_ENABLED = "sleep.schedule.enabled.v1"
         const val SLEEP_SCHEDULE_BED = "sleep.schedule.bed.v1"
         const val SLEEP_SCHEDULE_WAKE = "sleep.schedule.wake.v1"
