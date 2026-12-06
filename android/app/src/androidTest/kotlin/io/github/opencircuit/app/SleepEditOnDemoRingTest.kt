@@ -22,6 +22,14 @@ import io.github.opencircuit.app.sleep.SLEEP_EDIT_SAVE_TAG
 import io.github.opencircuit.app.sleep.SLEEP_EDIT_SHEET_TAG
 import io.github.opencircuit.app.sleep.SLEEP_EDIT_TAG
 import io.github.opencircuit.app.sleep.SLEEP_HEADLINE_TAG
+import io.github.opencircuit.app.today.TODAY_LIST_TAG
+import io.github.opencircuit.app.today.TODAY_SLEEP_WINDOW_TAG
+import io.github.opencircuit.app.today.TodayTile
+import io.github.opencircuit.app.today.todayTileTag
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
+import org.junit.Assert.assertEquals
+import io.github.opencircuit.app.sleep.SLEEP_WINDOW_TAG
 import io.github.opencircuit.app.sleep.sleepEditChipTag
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -68,10 +76,14 @@ class SleepEditOnDemoRingTest {
 
     private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
+    private fun windowText(): String? = compose.onAllNodesWithTag(SLEEP_WINDOW_TAG, useUnmergedTree = true).fetchSemanticsNodes()
+        .firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+
     @Test
     fun movingTheWakeTimeOfTheNewestDemoNightSavesAndTagsItEdited() {
         compose.openTab(Destination.Sleep)
         compose.waitUntil(timeoutMillis = 90_000) { count(SLEEP_HEADLINE_TAG) > 0 }
+        val before = windowText()
 
         compose.onNodeWithTag(SLEEP_EDIT_TAG).performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 10_000) { count(SLEEP_EDIT_SHEET_TAG) > 0 }
@@ -92,5 +104,15 @@ class SleepEditOnDemoRingTest {
         compose.waitUntil(timeoutMillis = 15_000) { count(SLEEP_EDIT_SHEET_TAG) == 0 || count(SLEEP_EDIT_ERROR_TAG) > 0 }
         assertTrue("the save was refused instead of stored", count(SLEEP_EDIT_ERROR_TAG) == 0)
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Edited")).fetchSemanticsNodes().isNotEmpty() }
+
+        // Today's sleep tile names the same night's in-bed range as the Sleep tab now does.
+        val after = windowText()
+        assertTrue("the edit moved the range: $before -> $after", before != after)
+        compose.openTab(Destination.Today)
+        compose.onNodeWithTag(TODAY_LIST_TAG).performScrollToNode(hasTestTag(todayTileTag(TodayTile.Metric.SLEEP)))
+        compose.waitUntil(timeoutMillis = 10_000) { count(TODAY_SLEEP_WINDOW_TAG) > 0 }
+        val tile = compose.onNodeWithTag(TODAY_SLEEP_WINDOW_TAG, useUnmergedTree = true).fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+        assertEquals(after, tile)
     }
 }

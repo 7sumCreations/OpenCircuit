@@ -100,7 +100,7 @@ class TodayRepository(
         val end = day.plusDays(1).atStartOfDay(zone).toInstant()
         return TodayWindowInputs(
             nights = sleep.sleepSummaries(first, end).map {
-                TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.inBedStart, it.inBedEnd)
+                TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.currentInBedStart, it.currentInBedEnd)
             },
             dailies = store.dailies(first, end),
             hr = store.samples(MetricKind.HEART_RATE, readingsFrom, end),
