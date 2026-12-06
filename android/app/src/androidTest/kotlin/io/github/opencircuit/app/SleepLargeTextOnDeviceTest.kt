@@ -69,14 +69,18 @@ class SleepLargeTextOnDeviceTest {
         return ParcelFileDescriptor.AutoCloseInputStream(out).use { it.readBytes().decodeToString() }.trim()
     }
 
+    /**
+     * Polls until the setting is written AND the app's own configuration carries it (the change
+     * reaches the app a moment after the setting), instead of sleeping a fixed time and hoping.
+     */
     private fun waitForSystemFontScale(expected: Float) {
         val until = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < until) {
-            if (Settings.System.getFloat(context.contentResolver, Settings.System.FONT_SCALE, 1f) == expected) break
+            val written = Settings.System.getFloat(context.contentResolver, Settings.System.FONT_SCALE, 1f) == expected
+            val applied = context.resources.configuration.fontScale == expected
+            if (written && applied) return
             Thread.sleep(100)
         }
-        // The configuration change reaches the app a moment after the setting is written.
-        Thread.sleep(1_500)
     }
 
     private val largeFont = object : ExternalResource() {
