@@ -67,6 +67,9 @@ const val SLEEP_EDIT_ERROR_TAG = "sleep.editError"
 /** The tag of the line stating the window in clock times. */
 const val SLEEP_EDIT_BOUNDS_TAG = "sleep.editBounds"
 
+/** The tag of the line saying what saving does for Health Connect. */
+const val SLEEP_EDIT_FOOTER_TAG = "sleep.editFooter"
+
 /** The tag of one picker chip: `sleep.editChip.bed`, `.onset`, `.wake`. */
 fun sleepEditChipTag(field: String): String = "sleep.editChip.$field"
 
@@ -202,6 +205,12 @@ private fun EditNightSheet(sheet: SleepSheetUi.EditNight, onAction: (SleepAction
                 "Time before \"Fell asleep\" counts as awake in bed. Changing the sleep window updates the estimate without changing your ring's original recording.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                SleepEditWords.nightFooter(sheet.healthOn),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(SLEEP_EDIT_FOOTER_TAG),
             )
             if (sheet.opened.base == SleepEditSource.Base.WHOLE_WINDOW_ASSERTED) {
                 Text(

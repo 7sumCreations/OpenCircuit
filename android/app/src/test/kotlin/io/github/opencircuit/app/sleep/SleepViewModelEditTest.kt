@@ -108,6 +108,29 @@ class SleepViewModelEditTest {
     }
 
     @Test
+    fun theEditSheetRemembersWhetherTheHealthConnectSwitchWasOnWhenItOpened() = runTest {
+        for (on in listOf(true, false)) {
+            val vm = SleepViewModel(
+                source = Source(SleepStored(shown, shown.night)),
+                session = MutableStateFlow(TodaySession(logLoaded = true)),
+                scope = backgroundScope,
+                wallClock = { epoch },
+                zone = { utc },
+                saved = SavedStateHandle(),
+                noticeContext = kotlin.coroutines.EmptyCoroutineContext,
+                editing = Editor(offered),
+                healthSwitchOn = { on },
+            )
+            runCurrent()
+
+            vm.onAction(SleepAction.OpenEditNight)
+            runCurrent()
+
+            assertEquals(on, assertIs<SleepSheetUi.EditNight>(vm.uiState.value.sheet).healthOn)
+        }
+    }
+
+    @Test
     fun aNightWithNoSheetOpensNothingAndWithNoEditorTheEditIsNotOffered() = runTest {
         val none = open(Editor(null))
         none.onAction(SleepAction.OpenEditNight)

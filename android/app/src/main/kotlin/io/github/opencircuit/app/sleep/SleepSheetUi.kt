@@ -23,6 +23,8 @@ sealed interface SleepSheetUi {
         val zone: ZoneId,
         val error: String? = null,
         val saving: Boolean = false,
+        /** The Send to Health Connect switch as it was when the sheet opened, for the footer. */
+        val healthOn: Boolean = false,
     ) : SleepSheetUi
 
     /**

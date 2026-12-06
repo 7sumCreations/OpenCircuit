@@ -283,6 +283,7 @@ class AppContainer(context: Context) {
             pairingOutcome = companionPairing.lastOutcome,
             scanMatch = (ringScanner as? ScanDiagnostics)?.lastMatch,
             storage = StorageSource({ database.await() }, fileBytes = { storeFileBytes(databaseFile) }, log = log).outcomes(),
+            saves = saveLog.saves,
         )
     }
 

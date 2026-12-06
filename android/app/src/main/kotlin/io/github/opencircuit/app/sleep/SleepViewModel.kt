@@ -157,7 +157,7 @@ class SleepViewModel(
             // The night shown may have changed while the sheet was being worked out.
             if (latestLoad()?.night?.night != night.night) return@launch
             val onset = if (night.onset.isAfter(SleepEdit.DISTANT_PAST)) night.onset else night.inBedStart
-            sheet.value = SleepSheetUi.EditNight(night.night, opened, SleepEdit.Times(night.inBedStart, onset, night.wake), zone)
+            sheet.value = SleepSheetUi.EditNight(night.night, opened, SleepEdit.Times(night.inBedStart, onset, night.wake), zone, healthOn = healthSwitchOn())
         }
     }
 

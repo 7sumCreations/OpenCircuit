@@ -20,6 +20,7 @@ import io.github.opencircuit.store.SyncLogEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -51,6 +52,8 @@ data class DetailsSources(
     val scanMatch: StateFlow<ScanDiagnostic?>? = null,
     /** The store's size and counts, read again as readings are written ([StorageSource]); null: no store. */
     val storage: Flow<StorageOutcome>? = null,
+    /** What the wearer saved on the Sleep tab since the app started ([SaveLog.saves]). */
+    val saves: Flow<List<SaveEvent>> = flowOf(emptyList()),
 )
 
 /** One moment's inputs to the card. Null means the surface is absent ("not available"). */
@@ -83,6 +86,8 @@ data class DetailsInput(
     val storageAsked: Boolean = false,
     /** The kind (an exception class name, never a message) of the failure that kept the last count from being made. */
     val storageFailure: String? = null,
+    /** What the wearer saved on the Sleep tab since the app started, oldest first. */
+    val saves: List<SaveEvent> = emptyList(),
 )
 
 /**
@@ -159,6 +164,7 @@ object ConnectionDetailsPresenter {
             DetailRow("Auto-sync skipped", input.autoSyncSkips?.let { autoSyncSkips(it, input.zone) } ?: NOT_AVAILABLE),
             DetailRow("Closed on leaving", input.leaveEvents?.let { leaveEvents(it, input.zone) } ?: NOT_AVAILABLE),
             DetailRow("Storage", storage(input)),
+            DetailRow("Edits saved", SaveLines.value(input.saves, input.zone)),
         )
     }
 

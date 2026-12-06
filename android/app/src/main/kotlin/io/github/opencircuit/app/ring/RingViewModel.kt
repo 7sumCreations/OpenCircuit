@@ -183,7 +183,7 @@ class RingViewModel(
                     storageFailure = (stored as? StorageOutcome.Failed)?.reason,
                     storageAsked = asked && storageSource != null,
                 )
-            }
+            }.combine(details.saves) { input, saves -> input.copy(saves = saves) }
 
         val linkParts: Flow<LinkParts> = current.flatMapLatest { session ->
             if (session == null) {

@@ -47,5 +47,9 @@ object SleepEditWords {
         else -> "Adding a nap records it as sleep in Health Connect."
     }
 
+    /** What saving a night edit does for Health Connect, by whether the app's Send to Health Connect switch is on. */
+    fun nightFooter(healthOn: Boolean): String =
+        if (healthOn) "Saving replaces this night in Health Connect." else "Health Connect is off; this edit is queued and is written when you turn it on."
+
     const val NAP_RULES = "A nap is 15 minutes to 6 hours, during the day, and can't overlap your main sleep or another nap."
 }

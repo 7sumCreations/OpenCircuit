@@ -101,6 +101,12 @@ class EditNightValidationTest {
     }
 
     @Test
+    fun theNightFooterSaysWhatASaveDoesForHealthConnectAndThatItIsQueuedWhenTheSwitchIsOff() {
+        assertEquals("Saving replaces this night in Health Connect.", SleepEditWords.nightFooter(healthOn = true))
+        assertEquals("Health Connect is off; this edit is queued and is written when you turn it on.", SleepEditWords.nightFooter(healthOn = false))
+    }
+
+    @Test
     fun theNapSentencesAndTheHealthConnectFootersAreTheApprovedWords() {
         assertEquals("Adding a nap records it as sleep in Health Connect.", SleepEditWords.napFooter(editing = false, healthOn = true))
         assertEquals("Editing replaces this nap in Health Connect.", SleepEditWords.napFooter(editing = true, healthOn = true))
