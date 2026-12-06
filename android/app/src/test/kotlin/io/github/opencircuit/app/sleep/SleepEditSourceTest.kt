@@ -169,10 +169,11 @@ class SleepEditSourceTest {
         assertEquals(SleepEditSource.Base.WHOLE_WINDOW_ASSERTED, edit.base)
         assertEquals(minutes(Duration.between(t("7T23:00:00"), t("8T06:30:00"))), minutes(edit.summary.totalAsleep), "the whole asleep window is counted")
         assertEquals(
-            listOf(SleepSegment(t("7T23:00:00"), t("8T06:30:00"), SleepStage.ASLEEP_CORE)),
+            listOf(SleepSegment(t("7T23:00:00"), t("8T06:30:00"), SleepStage.ASLEEP_CORE, SleepProvenance.ASSERTED)),
             edit.segments.filter { it.stage in setOf(SleepStage.ASLEEP_CORE, SleepStage.ASLEEP_DEEP, SleepStage.ASLEEP_REM) },
             "one asserted span, none of the old edit's timeline reused",
         )
+        assertTrue(edit.segments.all { it.provenance == SleepProvenance.ASSERTED }, "nothing in a night with no recording was measured: ${edit.segments}")
     }
 
     @Test

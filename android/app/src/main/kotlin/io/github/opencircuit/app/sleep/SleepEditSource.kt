@@ -6,6 +6,7 @@ import io.github.opencircuit.ringkit.DateInterval
 import io.github.opencircuit.ringkit.MeasuredCoverage
 import io.github.opencircuit.ringkit.NightStager
 import io.github.opencircuit.ringkit.SleepEdit
+import io.github.opencircuit.ringkit.SleepProvenance
 import io.github.opencircuit.ringkit.SleepSegment
 import io.github.opencircuit.ringkit.SleepStaging
 import io.github.opencircuit.ringkit.TemperatureSample
@@ -160,10 +161,14 @@ object SleepEditSource {
                 val base = NightStager.stage(nightRecords, scoped, zone, temperatures, NightStager.personalBaseline(nightRecords, recent, zone))
                 SleepEdit.recompute(base, times, coverage = MeasuredCoverage.ofRecords(archive))
             }
-            Base.STORED_RECORDING, Base.WHOLE_WINDOW_ASSERTED -> {
+            Base.STORED_RECORDING -> {
                 val base = storedBase(night)
                 SleepEdit.recompute(base, times, coverage = recordingCoverage(base))
             }
+            // No recording of the night is held: none of it was measured, so every span is the wearer's
+            // own word. (With no coverage to split by, the recompute alone would call them measured.)
+            Base.WHOLE_WINDOW_ASSERTED ->
+                SleepEdit.recompute(emptyList(), times).map { SleepSegment(it.start, it.end, it.stage, SleepProvenance.ASSERTED) }
         }
         if (segments.isEmpty()) return Outcome.NothingStaged
         return Outcome.Edit(times, segments, SleepStaging.summary(segments), live.base)
