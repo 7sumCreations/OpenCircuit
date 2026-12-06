@@ -3,11 +3,6 @@ package io.github.opencircuit.app.today
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -510,7 +505,7 @@ private fun Hero(state: TodayUiState, onAction: (TodayAction) -> Unit, animate: 
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.heartRateLive) LiveDot(animate)
+                    if (HeroHeart.shown(state)) BeatingHeart(HeroHeart.bpm(state), animate)
                     HeroReading(state.heartRate, live = state.heartRateLive)
                     HeroMeasureButton(state.hrMeasure, onAction, measure = TodayAction.MeasureHeartRate, tag = TODAY_MEASURE_HR_TAG)
                 }
@@ -644,23 +639,6 @@ const val TODAY_SYNTHESIS_TAG = "today.synthesis"
 
 /** The tag of one metric's tile. */
 fun todayTileTag(metric: TodayTile.Metric): String = "today.tile." + metric.name.lowercase(Locale.ROOT)
-
-/**
- * The live heart rate's dot: the dashboard's one never-ending animation, a slow breath while the
- * number is live. Still when [animate] is off (reduced motion, tests).
- */
-@Composable
-private fun LiveDot(animate: Boolean) {
-    val heart = Color(LocalTones.current.heart)
-    val alpha = if (animate) {
-        val breath = rememberInfiniteTransition(label = "live")
-        val a by breath.animateFloat(1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "live.alpha")
-        a
-    } else {
-        1f
-    }
-    Canvas(Modifier.size(10.dp).clearAndSetSemantics { }) { drawCircle(heart.copy(alpha = alpha)) }
-}
 
 /** The one-sentence read of today; it fades to its new words in place. */
 @Composable
