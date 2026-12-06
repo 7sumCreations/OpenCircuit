@@ -1,6 +1,7 @@
 package io.github.opencircuit.app.sleep
 
 import io.github.opencircuit.ringkit.SleepSegment
+import io.github.opencircuit.store.SleepBasis
 import io.github.opencircuit.store.StoredNight
 import java.time.Instant
 
@@ -31,7 +32,28 @@ data class SleepNightInput(
     /** The night's current timeline, as stored; empty when none was recorded. */
     val hypnogram: List<SleepSegment>,
     val isEdited: Boolean,
+    /** Average heart rate per stage in bpm; a stage with no value is 0. */
+    val hrDeep: Int = 0,
+    val hrLight: Int = 0,
+    val hrRem: Int = 0,
+    val hrAwake: Int = 0,
+    /** One level per epoch: 0 still, 1 light, 2 active; empty when none was stored. */
+    val movementLevels: List<Int> = emptyList(),
+    /** The night's mean skin temperature in °C; 0 means none. */
+    val skinTempC: Double = 0.0,
+    /** The overnight sleep-apnea estimate; null when the night has no valid window (the row is then hidden). */
+    val osa: OsaInput? = null,
+    /** The gap-excluded in-bed total in seconds (what the staged night measured); 0 when unknown. */
+    val measuredInBedSeconds: Double = 0.0,
+    /** Seconds of asleep time the ring measured and the wearer asserted; negative when not computed. */
+    val measuredAsleepSeconds: Double = -1.0,
+    val assertedAsleepSeconds: Double = -1.0,
+    /** The night carries the wearer's own account beside the measurement (the basis the edited notice needs). */
+    val assertedTagged: Boolean = false,
 ) {
+    /** The sleep-apnea figures of one night. */
+    data class OsaInput(val validWindows: Int, val avgSpO2: Double, val minSpO2: Double, val timeBelow90Seconds: Double, val odi: Double)
+
     companion object {
         /** The values the night shows, from the store's own night. */
         fun of(stored: StoredNight): SleepNightInput = SleepNightInput(
@@ -51,6 +73,19 @@ data class SleepNightInput(
             feelScore = stored.feelScore,
             hypnogram = stored.hypnogram,
             isEdited = stored.isManuallyEdited,
+            hrDeep = stored.hrDeep,
+            hrLight = stored.hrLight,
+            hrRem = stored.hrRem,
+            hrAwake = stored.hrAwake,
+            movementLevels = stored.movementLevels,
+            skinTempC = stored.skinTempC,
+            osa = stored.osaValidWindows.takeIf { it > 0 }?.let {
+                OsaInput(it, stored.osaAvgSpO2, stored.osaMinSpO2, stored.osaTimeBelow90Sec, stored.osaODI)
+            },
+            measuredInBedSeconds = stored.asSummary.inBed.toMillis() / 1000.0,
+            measuredAsleepSeconds = stored.measuredAsleepSeconds,
+            assertedAsleepSeconds = stored.assertedAsleepSeconds,
+            assertedTagged = stored.sleepBasis == SleepBasis.ASSERTED_TAGGED,
         )
     }
 }
