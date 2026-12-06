@@ -216,6 +216,7 @@ fun SleepScreen(state: SleepUiState, onAction: (SleepAction) -> Unit, modifier: 
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) { }
             }
+            state.trends?.let { SleepTrendsSection(it, onAction) }
         }
     }
     val strip = state.strip

@@ -64,6 +64,9 @@ sealed interface SleepAction {
 
     /** Close whatever sheet is open without saving. */
     data object CloseSheet : SleepAction
+
+    /** Show the trend cards over [days]: 1, 14 or 30; any other number is ignored. */
+    data class SetTrendRange(val days: Int) : SleepAction
 }
 
 /**
@@ -112,6 +115,9 @@ class SleepViewModel(
     /** The sheet open over the screen. */
     private val sheet = MutableStateFlow<SleepSheetUi?>(null)
 
+    /** The trend cards' range in days: a fortnight until the wearer picks another. */
+    private val trendRange = MutableStateFlow(DEFAULT_TREND_DAYS)
+
     /** Where the writes run: the view model's own scope. */
     private val work: CoroutineScope = scope
 
@@ -138,6 +144,7 @@ class SleepViewModel(
             is SleepAction.SaveNap -> saveNap(action.start, action.end)
             is SleepAction.Rate -> rate(action.score)
             SleepAction.CloseSheet -> sheet.value = null
+            is SleepAction.SetTrendRange -> if (action.days in SleepTrends.RANGES) trendRange.value = action.days
         }
     }
 
@@ -274,7 +281,8 @@ class SleepViewModel(
         val picked: Flow<LocalDate?> = saved.getStateFlow<Long?>(PICKED_DAY, null).map { it?.let(LocalDate::ofEpochDay) }.distinctUntilChanged()
         // One load per revision, picked night and strip reach; a new request cancels the one it replaces.
         // Until a load lands the previous one stays, so a reload never blanks the screen.
-        val stored: Flow<SleepStored?> = combine(source?.revisions() ?: flowOf(0L), picked, stripBack) { _, day, back -> day to back }
+        val revisions = (source?.revisions() ?: flowOf(0L)).shareIn(scope, SharingStarted.Eagerly, replay = 1)
+        val stored: Flow<SleepStored?> = combine(revisions, picked, stripBack) { _, day, back -> day to back }
             .transformLatest<Pair<LocalDate?, Int>, SleepStored?> { (day, back) ->
                 if (source == null) {
                     emit(SleepStored(night = null, newestNight = null, day = day))
@@ -316,8 +324,27 @@ class SleepViewModel(
                 }
             }
             .onStart { emit(null) }
-        uiState = combine(loads, facts, ticks, notices, sheet) { s, f, _, n, open ->
-            SleepPresenter.present(SleepInput(s, f.lastSyncAt, f.syncKnown, wallClock(), zone(), n)).copy(sheet = open)
+        // The trends are read once for the longest range, again on each store change, and kept when a
+        // read fails; the range only chooses how many of the days are drawn.
+        val trendData: Flow<SleepTrendsData?> = revisions
+            .transformLatest<Long, SleepTrendsData?> {
+                if (source != null) {
+                    try {
+                        emit(source.trends(zone()))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log("Sleep could not read its trends: ${e::class.java.simpleName}")
+                    }
+                }
+            }
+            .onStart { emit(null) }
+        val trends: Flow<SleepTrendsUi?> = combine(trendData, trendRange) { data, days ->
+            data?.let { SleepTrends.present(it, days, zone()) }
+        }
+        val extras = combine(sheet, trends) { open, t -> open to t }
+        uiState = combine(loads, facts, ticks, notices, extras) { s, f, _, n, (open, t) ->
+            SleepPresenter.present(SleepInput(s, f.lastSyncAt, f.syncKnown, wallClock(), zone(), n)).copy(sheet = open, trends = t)
         }.stateIn(scope, SharingStarted.Eagerly, SleepUiState())
     }
 
@@ -339,6 +366,9 @@ class SleepViewModel(
     private companion object {
         /** The picked night's wake day as an epoch day in the saved state; null for the newest night. */
         const val PICKED_DAY = "sleep.day"
+
+        /** The trend cards start on a fortnight. */
+        const val DEFAULT_TREND_DAYS = 14
 
         /** A new nap starts this long (a short afternoon nap) before its end. */
         val NEW_NAP: Duration = Duration.ofMinutes(35)

@@ -1,6 +1,9 @@
 package io.github.opencircuit.app.sleep
 
+import io.github.opencircuit.app.today.TodayNight
 import io.github.opencircuit.app.today.TodayRepository
+import io.github.opencircuit.app.today.TodayTrends
+import io.github.opencircuit.app.today.TodayWindowInputs
 import io.github.opencircuit.ringkit.DateInterval
 import io.github.opencircuit.ringkit.ExportCoverageWitness
 import io.github.opencircuit.ringkit.MetricKind
@@ -50,6 +53,17 @@ interface SleepSource {
 
     /** As [load], with the night strip reaching [stripBack] days before the night shown. */
     suspend fun load(day: LocalDate?, zone: ZoneId, stripBack: Int): SleepStored = load(day, zone)
+
+    /**
+     * The nightly values the trend cards read: the last [TREND_DAYS] days ending on the newest
+     * stored night, or null when no night is stored. A source with no trends gives null.
+     */
+    suspend fun trends(zone: ZoneId): SleepTrendsData? = null
+
+    companion object {
+        /** The longest trend range, and so how many days one read covers. */
+        const val TREND_DAYS = 30
+    }
 }
 
 /**
@@ -85,6 +99,35 @@ class SleepRepository(
         val center = day ?: shown?.let { LocalDate.ofInstant(it.night, zone) }
         val detail = if (newest == null || center == null) null else detail(db, sleep, shown, newest, center, zone, stripBack.coerceAtLeast(1))
         SleepStored(night = shown?.let(SleepNightInput::of), newestNight = newest?.night, day = day, detail = detail)
+    }
+
+    /**
+     * One bounded read per kind per night, never a day's worth of readings: the nights of the last
+     * [SleepSource.TREND_DAYS] days ending on the newest, each with the readings inside its own
+     * in-bed window, rolled up the way Today rolls its nights up.
+     */
+    override suspend fun trends(zone: ZoneId): SleepTrendsData? = withContext(io) {
+        val db = database()
+        val sleep = SleepStore(db)
+        val newest = sleep.latestSleepSummary() ?: return@withContext null
+        val endDay = LocalDate.ofInstant(newest.night, zone)
+        val first = endDay.minusDays(SleepSource.TREND_DAYS - 1L).atStartOfDay(zone).toInstant()
+        val end = endDay.plusDays(1).atStartOfDay(zone).toInstant()
+        val nights = sleep.sleepSummaries(first, end)
+        val local = LocalStore(db)
+        val windows = nights
+            .filter { it.currentInBedStart.isAfter(SleepEdit.DISTANT_PAST) && it.currentInBedEnd.isAfter(it.currentInBedStart) }
+            .map { it.currentInBedStart to it.currentInBedEnd }
+        // The window is closed at both ends; the store's range read is half open.
+        suspend fun readings(kind: MetricKind) = windows.flatMap { (from, to) -> local.samples(kind, from, to.plusMillis(1)) }
+        val inputs = TodayWindowInputs(
+            nights = nights.map { TodayNight(it.night, it.asleepMin, it.sleepScore, it.stressScore, it.skinTempC, it.currentInBedStart, it.currentInBedEnd) },
+            hr = readings(MetricKind.HEART_RATE),
+            hrv = readings(MetricKind.HRV_SDNN),
+            spo2 = readings(MetricKind.SPO2),
+            rr = readings(MetricKind.RESPIRATORY_RATE),
+        )
+        SleepTrendsData(TodayTrends.of(inputs, zone).points, endDay)
     }
 
     private suspend fun detail(

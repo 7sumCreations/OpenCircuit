@@ -26,6 +26,8 @@ data class SleepUiState(
     val strip: SleepStripUi? = null,
     /** The sheet open over the screen, or null. */
     val sheet: SleepSheetUi? = null,
+    /** The sleep trend cards; null until the store has any night. */
+    val trends: SleepTrendsUi? = null,
 )
 
 /**
