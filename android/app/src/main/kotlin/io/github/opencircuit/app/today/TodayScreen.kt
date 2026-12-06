@@ -249,8 +249,9 @@ private fun DayPage(
             } else {
                 items(state.tiles.filter { it.metric !in hidden.tiles }, key = { it.metric.name }) { tile ->
                     // The sleep tile opens that night on the Sleep tab; every other tile opens its trend.
-                    val shown = state.day
-                    val open: TodayAction = if (tile.metric == TodayTile.Metric.SLEEP && shown != null) TodayAction.OpenSleep(shown) else TodayAction.OpenDetail(tile.metric)
+                    // It carries the night the tile shows (on today that may have woken yesterday), not the shown day.
+                    val night = tile.openDay
+                    val open: TodayAction = if (tile.metric == TodayTile.Metric.SLEEP && night != null) TodayAction.OpenSleep(night) else TodayAction.OpenDetail(tile.metric)
                     MetricTile(tile, open, fontScale, animate, onAction)
                 }
             }

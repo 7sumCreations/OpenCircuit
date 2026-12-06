@@ -70,6 +70,27 @@ class TodaySleepTileTest {
     }
 
     @Test
+    fun theTileOpensTheWakeDayOfTheNightItShowsEvenWhenThatIsNotTheShownDay() {
+        // Just after midnight: the newest night woke yesterday, today has none yet.
+        val justAfterMidnight = today.plusDays(1).atStartOfDay(zone).toInstant().plusSeconds(58 * 60L)
+        val trends = TodayTrends.of(TodayWindowInputs(nights = (-3..0).map { night(it) }), zone)
+        val ui = TodayDashboard.present(trends, today.plusDays(1), justAfterMidnight, zone, lastSyncAt = justAfterMidnight)
+        assertEquals(today, sleepTile(ui).openDay)
+    }
+
+    @Test
+    fun theTileOpensItsOwnNightInTheAfternoonAndOnAPastDay() {
+        assertEquals(today, sleepTile(dashboard((-3..0).map { night(it) })).openDay)
+        val past = sleepTile(dashboard((-3..0).map { night(it) }, shown = today.minusDays(2)))
+        assertEquals(today.minusDays(2), past.openDay)
+    }
+
+    @Test
+    fun anEmptyTileOpensNothing() {
+        assertNull(sleepTile(dashboard(emptyList())).openDay)
+    }
+
+    @Test
     fun noOtherTileEverCarriesARange() {
         val others = dashboard((-3..0).map { night(it) }).tiles.filter { it.metric != TodayTile.Metric.SLEEP }
         assertTrue(others.all { it.window == null })

@@ -41,6 +41,8 @@ data class TileUi(
     val description: String,
     /** The sleep tile's in-bed range ("22:00 → 06:00") for the night its number is for; null elsewhere and when the night has no usable window. */
     val window: String? = null,
+    /** The sleep tile's night as the Sleep tab keys it (its wake day): the night the tile shows, which on today is not always today. Null elsewhere and with no night. */
+    val openDay: LocalDate? = null,
 )
 
 /** One readiness factor's bar: its name and its 0–100 sub-score. */
@@ -194,10 +196,11 @@ object TodayDashboard {
 
     private fun tileUi(tile: TodayTile, now: Instant, zone: ZoneId, trends: TodayTrends): TileUi {
         val window = sleepWindow(tile, trends, zone)
-        return tileUi(tile, now, zone, window)
+        val openDay = if (tile.metric == TodayTile.Metric.SLEEP) tile.valueDate?.let { LocalDate.ofInstant(it, zone) } else null
+        return tileUi(tile, now, zone, window, openDay)
     }
 
-    private fun tileUi(tile: TodayTile, now: Instant, zone: ZoneId, window: String?): TileUi = TileUi(
+    private fun tileUi(tile: TodayTile, now: Instant, zone: ZoneId, window: String?, openDay: LocalDate? = null): TileUi = TileUi(
         metric = tile.metric,
         title = tile.title,
         value = tile.valueText,
@@ -221,6 +224,7 @@ object TodayDashboard {
             // The sleep tile opens that night on the Sleep tab; every other tile opens its trend.
             (if (tile.metric == TodayTile.Metric.SLEEP) ". Opens that night in Sleep." else ". Opens trend."),
         window = window,
+        openDay = openDay,
     )
 
     /** The readiness card for the night keyed on [dayStart], and what it reports to the synthesis line. */
