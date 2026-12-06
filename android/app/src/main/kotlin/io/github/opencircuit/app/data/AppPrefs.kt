@@ -1,5 +1,7 @@
 package io.github.opencircuit.app.data
 
+import io.github.opencircuit.app.sleep.SleepSchedule
+
 /**
  * The app's small saved choices. Each is read synchronously (the launch decision and the first
  * frame must not wait), and a damaged value reads as its safe default: onboarding shows again, the
@@ -61,6 +63,16 @@ interface AppPrefs {
 
     /** Marks the notice dismissed; false when the file could not be written. */
     fun setHealthUpgradeNoticeDismissed(): Boolean
+
+    /**
+     * The wearer's manual sleep schedule (`sleep.schedule.enabled.v1`, `sleep.schedule.bed.v1`,
+     * `sleep.schedule.wake.v1`): OFF until turned on, bed 22:30 and wake 06:30 until chosen. Each
+     * value reads on its own, and a damaged one reads as its own default, never changing the others.
+     */
+    val sleepSchedule: SleepSchedule
+
+    /** Saves the schedule; false when a time is not a time of day or the file could not be written (nothing is then partly saved). */
+    fun setSleepSchedule(schedule: SleepSchedule): Boolean
 }
 
 /** [AppPrefs] over [KeyValues]. */
@@ -95,7 +107,41 @@ class PrefsAppPrefs(private val values: KeyValues) : AppPrefs {
 
     override fun setHealthUpgradeNoticeDismissed(): Boolean = values.putBoolean(HEALTH_UPGRADE_NOTICE_DISMISSED, true)
 
+    // Each value reads on its own: a damaged one reads as its own default and leaves the other two alone.
+    override val sleepSchedule: SleepSchedule
+        get() = SleepSchedule(
+            enabled = values.boolean(SLEEP_SCHEDULE_ENABLED) == true,
+            bedMinutes = values.string(SLEEP_SCHEDULE_BED)?.let(::minutesOf) ?: SleepSchedule.DEFAULT_BED_MINUTES,
+            wakeMinutes = values.string(SLEEP_SCHEDULE_WAKE)?.let(::minutesOf) ?: SleepSchedule.DEFAULT_WAKE_MINUTES,
+        )
+
+    override fun setSleepSchedule(schedule: SleepSchedule): Boolean {
+        val bed = timeOf(schedule.bedMinutes) ?: return false
+        val wake = timeOf(schedule.wakeMinutes) ?: return false
+        // All three are tried, so one failing write does not leave the others unwritten.
+        val saved = listOf(
+            values.putBoolean(SLEEP_SCHEDULE_ENABLED, schedule.enabled),
+            values.putString(SLEEP_SCHEDULE_BED, bed),
+            values.putString(SLEEP_SCHEDULE_WAKE, wake),
+        )
+        return saved.all { it }
+    }
+
     private companion object {
+        const val SLEEP_SCHEDULE_ENABLED = "sleep.schedule.enabled.v1"
+        const val SLEEP_SCHEDULE_BED = "sleep.schedule.bed.v1"
+        const val SLEEP_SCHEDULE_WAKE = "sleep.schedule.wake.v1"
+
+        private val TIME_OF_DAY = Regex("""([01]\d|2[0-3]):([0-5]\d)""")
+
+        /** "HH:mm" as minutes since midnight; null for anything that is not exactly that. */
+        fun minutesOf(text: String): Int? =
+            TIME_OF_DAY.matchEntire(text)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+
+        /** Minutes since midnight as "HH:mm"; null outside the day. */
+        fun timeOf(minutes: Int): String? =
+            if (minutes in 0 until 24 * 60) "%02d:%02d".format(java.util.Locale.ROOT, minutes / 60, minutes % 60) else null
+
         const val ONBOARDING_COMPLETED = "onboarding.completed.v1"
         const val PERMISSION_ASKED = "bt.permission.asked.v1"
         const val DISCONNECT_AFTER_SYNC = "sync.disconnectAfter.v1"

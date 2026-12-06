@@ -42,6 +42,7 @@ import io.github.opencircuit.app.sync.SessionHistory
 import io.github.opencircuit.app.sleep.SleepEditing
 import io.github.opencircuit.app.sleep.SleepEditor
 import io.github.opencircuit.app.sleep.SleepRepository
+import io.github.opencircuit.app.sleep.SleepScheduleStore
 import io.github.opencircuit.app.sleep.SleepSource
 import io.github.opencircuit.app.today.TodayRepository
 import io.github.opencircuit.app.today.TodaySource
@@ -152,6 +153,9 @@ class AppContainer(context: Context) {
         healthNotice.dismiss()
         if (on) healthAccess.refresh() else healthAccess.forget()
     })
+
+    /** The wearer's sleep schedule: Settings edits it, the Sleep tab's notices read it. */
+    val sleepSchedule: SleepScheduleStore = SleepScheduleStore(appPrefs, log)
 
     /**
      * Health Connect on this phone (the platform's, Android 14 and later); the one client of the

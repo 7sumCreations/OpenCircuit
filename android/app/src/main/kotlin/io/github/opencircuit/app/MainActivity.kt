@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
                     health = HealthCardSources(container.healthAccess.state, container.healthFlush.state, writeNow = container.healthFlush::request),
                     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                     wallClock = { java.time.Instant.ofEpochMilli(container.clock.nowMillis()) },
+                    schedule = container.sleepSchedule,
                 )
             }
         }
