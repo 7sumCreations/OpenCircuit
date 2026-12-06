@@ -91,6 +91,12 @@ class TodaySleepTileTest {
     }
 
     @Test
+    fun anEmptySleepTileSaysItOpensTheTrendBecauseThatIsWhatItDoes() {
+        val tile = sleepTile(dashboard(emptyList()))
+        assertTrue(tile.description.endsWith("Opens trend."), tile.description)
+    }
+
+    @Test
     fun noOtherTileEverCarriesARange() {
         val others = dashboard((-3..0).map { night(it) }).tiles.filter { it.metric != TodayTile.Metric.SLEEP }
         assertTrue(others.all { it.window == null })

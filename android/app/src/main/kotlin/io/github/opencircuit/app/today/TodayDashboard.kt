@@ -221,8 +221,8 @@ object TodayDashboard {
         // A tap opens the tile's trend: said, as the tile's last words.
         description = tile.accessibilityLabel(now, zone) +
             (window?.let { ". In bed ${it.replace(" → ", " to ")}" } ?: "") +
-            // The sleep tile opens that night on the Sleep tab; every other tile opens its trend.
-            (if (tile.metric == TodayTile.Metric.SLEEP) ". Opens that night in Sleep." else ". Opens trend."),
+            // A sleep tile with a night opens that night on the Sleep tab; every other tile (and an empty sleep tile) opens its trend.
+            (if (openDay != null) ". Opens that night in Sleep." else ". Opens trend."),
         window = window,
         openDay = openDay,
     )
