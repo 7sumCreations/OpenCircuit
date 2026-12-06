@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.opencircuit.app.today.TileNumber
+import io.github.opencircuit.ringkit.NapEdit
 import io.github.opencircuit.ringkit.SleepEdit
 import java.time.Duration
 import java.time.Instant
@@ -77,6 +78,80 @@ internal fun SleepSheetHost(sheet: SleepSheetUi?, onAction: (SleepAction) -> Uni
     when (sheet) {
         null -> Unit
         is SleepSheetUi.EditNight -> EditNightSheet(sheet, onAction)
+        is SleepSheetUi.Nap -> NapSheet(sheet, onAction)
+    }
+}
+
+/** The tag of the nap sheet. */
+const val SLEEP_NAP_SHEET_TAG = "sleep.napSheet"
+
+/** The tag of the nap sheet's Save button. */
+const val SLEEP_NAP_SAVE_TAG = "sleep.napSave"
+
+/** The tag of the nap sheet's Cancel button. */
+const val SLEEP_NAP_CANCEL_TAG = "sleep.napCancel"
+
+/** The tag of the sentence under the nap pickers saying why Save is off. */
+const val SLEEP_NAP_ERROR_TAG = "sleep.napError"
+
+/** The tag of the line saying what saving does for Health Connect. */
+const val SLEEP_NAP_FOOTER_TAG = "sleep.napFooter"
+
+/** The tag of one nap picker chip: `sleep.napChip.start`, `.end`. */
+fun sleepNapChipTag(field: String): String = "sleep.napChip.$field"
+
+/**
+ * Add nap / Edit nap: start and end as chips, the sentence for a rule broken directly under them,
+ * the rules in a line, and what saving does for Health Connect, which depends on the switch.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NapSheet(sheet: SleepSheetUi.Nap, onAction: (SleepAction) -> Unit) {
+    var start by rememberSaveable(sheet.editing, sheet.initialStart) { mutableLongStateOf(sheet.initialStart.toEpochMilli()) }
+    var end by rememberSaveable(sheet.editing, sheet.initialStart) { mutableLongStateOf(sheet.initialEnd.toEpochMilli()) }
+    var picking by rememberSaveable(sheet.editing, sheet.initialStart) { mutableStateOf<String?>(null) }
+    val window = NapEdit.Window(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end))
+    val invalid = NapEdit.validate(window, sheet.zone, sheet.night, sheet.otherNaps, sheet.now)
+    val sentence = invalid?.let(SleepEditWords::nap) ?: sheet.error
+    val editing = sheet.editing != null
+    ModalBottomSheet(
+        onDismissRequest = { onAction(SleepAction.CloseSheet) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.testTag(SLEEP_NAP_SHEET_TAG),
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (editing) "Edit nap" else "Add nap", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            PickRow("Start", "start", window.start, sheet.zone, tag = ::sleepNapChipTag) { picking = "start" }
+            PickRow("End", "end", window.end, sheet.zone, tag = ::sleepNapChipTag) { picking = "end" }
+            if (sentence != null) {
+                Text(
+                    sentence,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(SLEEP_NAP_ERROR_TAG).semantics { liveRegion = LiveRegionMode.Assertive },
+                )
+            }
+            Text("Duration ${minutes(window.duration)}.", style = MaterialTheme.typography.bodyMedium)
+            Text(SleepEditWords.NAP_RULES, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                SleepEditWords.napFooter(editing, sheet.healthOn),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(SLEEP_NAP_FOOTER_TAG),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onAction(SleepAction.CloseSheet) }, modifier = Modifier.heightIn(min = 48.dp).testTag(SLEEP_NAP_CANCEL_TAG)) { Text("Cancel") }
+                Button(
+                    onClick = { onAction(SleepAction.SaveNap(window.start, window.end)) },
+                    enabled = invalid == null && !sheet.saving,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag(SLEEP_NAP_SAVE_TAG),
+                ) { Text("Save") }
+            }
+        }
+    }
+    when (picking) {
+        "start" -> DateTimePicker(window.start, sheet.zone, { start = it.toEpochMilli() }) { picking = null }
+        "end" -> DateTimePicker(window.end, sheet.zone, { end = it.toEpochMilli() }) { picking = null }
     }
 }
 
@@ -153,13 +228,13 @@ private fun EditNightSheet(sheet: SleepSheetUi.EditNight, onAction: (SleepAction
 }
 
 @Composable
-private fun PickRow(label: String, field: String, value: Instant, zone: ZoneId, onClick: () -> Unit) {
+private fun PickRow(label: String, field: String, value: Instant, zone: ZoneId, tag: (String) -> String = ::sleepEditChipTag, onClick: () -> Unit) {
     val shown = CHIP_FORMAT.withZone(zone).format(value)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
         OutlinedButton(
             onClick = onClick,
-            modifier = Modifier.heightIn(min = 48.dp).testTag(sleepEditChipTag(field)).semantics { contentDescription = "$label, $shown. Tap to change." },
+            modifier = Modifier.heightIn(min = 48.dp).testTag(tag(field)).semantics { contentDescription = "$label, $shown. Tap to change." },
         ) { Text(shown) }
     }
 }

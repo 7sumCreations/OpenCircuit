@@ -142,7 +142,13 @@ data class SkinBar(val label: String, val offsetC: Double)
 data class MovementUi(val levels: List<Int> = emptyList(), val summary: String? = null, val empty: String? = null)
 
 /** The day's naps: a heading, one line each, or the words for none. */
-data class NapsUi(val heading: String = "Naps", val rows: List<String> = emptyList(), val empty: String? = null)
+data class NapsUi(
+    val heading: String = "Naps",
+    val rows: List<String> = emptyList(),
+    val empty: String? = null,
+    /** The store's key of each row's nap, in row order: what a tap on the row edits. */
+    val keys: List<Instant> = emptyList(),
+)
 
 /** Why there is no night to show, and whether the newest night is on offer instead. */
 data class SleepEmptyUi(val title: String, val body: String, val showLatest: Boolean = false)
@@ -377,7 +383,7 @@ object SleepPresenter {
             }
             "${clock.format(it.start)}–${clock.format(it.end)} · ${TileNumber.DURATION.format(it.asleepMin.toDouble())}$tag"
         }
-        return NapsUi(heading, rows)
+        return NapsUi(heading, rows, keys = naps.map { it.key })
     }
 
     private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)

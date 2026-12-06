@@ -129,6 +129,12 @@ const val SLEEP_MOVEMENT_TAG = "sleep.movement"
 /** The tag of the naps row. */
 const val SLEEP_NAPS_TAG = "sleep.naps"
 
+/** The tag of the "Add a nap" button. */
+const val SLEEP_NAP_ADD_TAG = "sleep.napAdd"
+
+/** The tag of the [index]th nap row, which opens that nap for editing. */
+fun sleepNapRowTag(index: Int): String = "sleep.nap.$index"
+
 /** The tag of the efficiency footer. */
 const val SLEEP_EFFICIENCY_TAG = "sleep.efficiency"
 
@@ -371,8 +377,7 @@ private fun StatRow(stats: List<Stat>) {
 }
 
 @Composable
-private fun NightCard(night: SleepNightUi, onAction: (SleepAction) -> Unit) {
-    val tones = LocalTones.current
+private fun NightCard(night: SleepNightUi, onAction: (SleepAction) -> Unit) {    val tones = LocalTones.current
     val stages = LocalStageTones.current
     fun stageColour(row: HypnogramGeometry.Row): Color = Color(
         when (row) {
@@ -558,8 +563,20 @@ private fun NightCard(night: SleepNightUi, onAction: (SleepAction) -> Unit) {
         movement.empty?.let { EmptyText(it) }
     }
     Section(night.naps.heading, SLEEP_NAPS_TAG) {
-        night.naps.rows.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.heightIn(min = 28.dp)) }
+        night.naps.rows.forEachIndexed { i, row ->
+            val key = night.naps.keys.getOrNull(i)
+            if (key == null) {
+                Text(row, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.heightIn(min = 28.dp))
+            } else {
+                // A nap row opens that nap's edit sheet; the words say so for a screen reader.
+                TextButton(
+                    onClick = { onAction(SleepAction.OpenEditNap(key)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(sleepNapRowTag(i)).semantics { contentDescription = "$row. Edit this nap." },
+                ) { Text(row, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth()) }
+            }
+        }
         night.naps.empty?.let { EmptyText(it) }
+        TextButton(onClick = { onAction(SleepAction.OpenAddNap) }, modifier = Modifier.heightIn(min = 48.dp).testTag(SLEEP_NAP_ADD_TAG)) { Text("Add a nap") }
     }
     Text(night.efficiency, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(SLEEP_EFFICIENCY_TAG))
     if (night.notices.isNotEmpty()) {

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import io.github.opencircuit.app.ring.everyMinute
 import io.github.opencircuit.app.today.DashboardFacts
 import io.github.opencircuit.app.today.TodaySession
+import io.github.opencircuit.ringkit.DateInterval
 import io.github.opencircuit.ringkit.SleepEdit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,9 +27,11 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /** What the user can do on the Sleep tab. */
 sealed interface SleepAction {
@@ -46,6 +49,15 @@ sealed interface SleepAction {
 
     /** Save the times chosen in the open edit sheet. */
     data class SaveNight(val times: SleepEdit.Times) : SleepAction
+
+    /** Open the add-nap sheet over the day shown. */
+    data object OpenAddNap : SleepAction
+
+    /** Open the edit sheet of the nap the store knows as [key]. */
+    data class OpenEditNap(val key: Instant) : SleepAction
+
+    /** Save the window chosen in the open nap sheet. */
+    data class SaveNap(val start: Instant, val end: Instant) : SleepAction
 
     /** Close whatever sheet is open without saving. */
     data object CloseSheet : SleepAction
@@ -84,6 +96,8 @@ class SleepViewModel(
     private val computeNotices: suspend (SleepNoticeInput) -> SleepNoticeResult = { SleepNotices.compute(it) },
     /** The writes behind the sheets; null opens none. */
     private val editing: SleepEditing? = null,
+    /** Whether the Send to Health Connect switch is on, for the nap sheets' footers. */
+    private val healthSwitchOn: () -> Boolean = { false },
 ) : ViewModel(scope) {
 
     /** The Sleep tab's state. */
@@ -116,6 +130,9 @@ class SleepViewModel(
             SleepAction.LoadEarlier -> stripBack.value += SleepRepository.STRIP_BACK_DAYS
             SleepAction.OpenEditNight -> openEditNight()
             is SleepAction.SaveNight -> saveNight(action.times)
+            SleepAction.OpenAddNap -> openNap(editing = null)
+            is SleepAction.OpenEditNap -> openNap(editing = action.key)
+            is SleepAction.SaveNap -> saveNap(action.start, action.end)
             SleepAction.CloseSheet -> sheet.value = null
         }
     }
@@ -137,6 +154,70 @@ class SleepViewModel(
             if (latestLoad()?.night?.night != night.night) return@launch
             val onset = if (night.onset.isAfter(SleepEdit.DISTANT_PAST)) night.onset else night.inBedStart
             sheet.value = SleepSheetUi.EditNight(night.night, opened, SleepEdit.Times(night.inBedStart, onset, night.wake), zone)
+        }
+    }
+
+    /**
+     * Opens the nap sheet over the day shown: a new nap (35 minutes up to now on today, else a
+     * midday slot of that day) or the nap [editing] names, judged against the night shown and the
+     * day's other naps.
+     */
+    private fun openNap(editing: Instant?) {
+        if (this.editing == null) return
+        val stored = latestLoad() ?: return
+        val night = stored.night ?: return
+        val naps = stored.detail?.naps.orEmpty()
+        val zone = zone()
+        val now = wallClock()
+        val target = editing?.let { key -> naps.firstOrNull { it.key == key } ?: return }
+        val window = if (target != null) {
+            target.start to target.end
+        } else {
+            val day = LocalDate.ofInstant(night.night, zone)
+            if (day == LocalDate.ofInstant(now, zone)) {
+                val end = now.truncatedTo(ChronoUnit.MINUTES)
+                end.minus(NEW_NAP) to end
+            } else {
+                val start = day.atTime(MIDDAY_HOUR, 0).atZone(zone).toInstant()
+                start to start.plus(NEW_NAP)
+            }
+        }
+        val usable = night.inBedStart.isAfter(SleepEdit.DISTANT_PAST) && night.inBedEnd.isAfter(night.inBedStart)
+        sheet.value = SleepSheetUi.Nap(
+            editing = editing,
+            initialStart = window.first,
+            initialEnd = window.second,
+            zone = zone,
+            night = if (usable) DateInterval(night.inBedStart, night.inBedEnd) else null,
+            otherNaps = naps.filter { it.key != editing }.map { DateInterval(it.start, it.end) },
+            now = now,
+            healthOn = healthSwitchOn(),
+        )
+    }
+
+    private fun saveNap(start: Instant, end: Instant) {
+        val editor = editing ?: return
+        val open = sheet.value as? SleepSheetUi.Nap ?: return
+        if (open.saving) return
+        sheet.value = open.copy(saving = true, error = null)
+        work.launch {
+            val result = try {
+                if (open.editing == null) editor.addNap(start, end, open.zone) else editor.editNap(open.editing, start, end, open.zone)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NapSave.Failed(e::class.java.simpleName)
+            }
+            val current = sheet.value as? SleepSheetUi.Nap
+            if (current?.editing != open.editing || current == null) return@launch
+            when (result) {
+                is NapSave.Saved -> sheet.value = null
+                NapSave.Refused -> sheet.value = current.copy(saving = false, error = "This nap overlaps a night or another nap, so it was not saved.")
+                is NapSave.Failed -> {
+                    log("Sleep could not save the nap: ${result.kind}")
+                    sheet.value = current.copy(saving = false, error = "The nap could not be saved. Nothing was changed.")
+                }
+            }
         }
     }
 
@@ -237,5 +318,11 @@ class SleepViewModel(
     private companion object {
         /** The picked night's wake day as an epoch day in the saved state; null for the newest night. */
         const val PICKED_DAY = "sleep.day"
+
+        /** A new nap starts this long (a short afternoon nap) before its end. */
+        val NEW_NAP: Duration = Duration.ofMinutes(35)
+
+        /** On a day other than today a new nap starts at midday. */
+        const val MIDDAY_HOUR = 13
     }
 }

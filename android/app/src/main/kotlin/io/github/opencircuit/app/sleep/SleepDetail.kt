@@ -44,8 +44,11 @@ data class SkinInput(
 
 data class SkinOffset(val night: Instant, val offsetC: Double)
 
-/** One nap as the tab lists it: the window it shows, whether the wearer added or edited it. */
-data class NapInput(val start: Instant, val end: Instant, val asleepMin: Int, val manuallyAdded: Boolean, val edited: Boolean)
+/**
+ * One nap as the tab lists it: the window it shows, whether the wearer added or edited it, and the
+ * [key] the store knows it by (the start it was detected at, which an edit does not move).
+ */
+data class NapInput(val start: Instant, val end: Instant, val asleepMin: Int, val manuallyAdded: Boolean, val edited: Boolean, val key: Instant = start)
 
 /** One stored night in the strip: its key and the minutes asleep. */
 data class StripNight(val night: Instant, val asleepMin: Int)

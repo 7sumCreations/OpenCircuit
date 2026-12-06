@@ -121,7 +121,7 @@ class SleepRepository(
             overnight = if (usable) overnight(local, shown!!.currentInBedStart, shown.currentInBedEnd) else Overnight(),
             skin = skin(shown, window, zone),
             naps = sleep.naps(center.atStartOfDay(zone).toInstant(), zone).sortedBy { it.effectiveStart }.map {
-                NapInput(it.effectiveStart, it.effectiveEnd, it.asleepMin, it.isManuallyAdded, it.isManuallyEdited)
+                NapInput(it.effectiveStart, it.effectiveEnd, it.asleepMin, it.isManuallyAdded, it.isManuallyEdited, key = it.start)
             },
             coverage = if (usable) coverage(db, local, shown!!.currentInBedStart, shown.currentInBedEnd) else null,
             strip = strip,
