@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.Color
 /** The palette of the mode on screen, for what Material's scheme has no slot for (tiers, heart, momentum, sparkline). */
 val LocalTones = staticCompositionLocalOf { Palette.LIGHT }
 
+/** The sleep stages' hues of the mode on screen ([StageHues]). */
+val LocalStageTones = staticCompositionLocalOf { StageHues.LIGHT }
+
 /** The scheme Material 3 components read, from one mode's [Tones]: cards on [Tones.card], the hero on [Tones.hero], warnings amber and red. */
 fun colorSchemeOf(t: Tones, dark: Boolean): ColorScheme {
     fun c(argb: Int) = Color(argb)
@@ -54,7 +57,7 @@ fun colorSchemeOf(t: Tones, dark: Boolean): ColorScheme {
 @Composable
 fun OpenCircuitTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val tones = if (dark) Palette.DARK else Palette.LIGHT
-    CompositionLocalProvider(LocalTones provides tones) {
+    CompositionLocalProvider(LocalTones provides tones, LocalStageTones provides if (dark) StageHues.DARK else StageHues.LIGHT) {
         MaterialTheme(colorScheme = colorSchemeOf(tones, dark), content = content)
     }
 }
